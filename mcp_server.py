@@ -26,7 +26,13 @@ except ImportError:  # 仓库源码形态
     sys.path.insert(0, str(_HERE / "intelliview-plugin"))
     from intelliview_core import IntelliView, LocalContext  # noqa: E402
 
-from mcp.server.fastmcp import FastMCP  # noqa: E402
+try:
+    from mcp.server.fastmcp import FastMCP  # noqa: E402
+except ModuleNotFoundError as exc:  # pragma: no cover - 依赖版本错误提示
+    raise SystemExit(
+        "IntelliView 需要 mcp<2（mcp 2.x 已将 FastMCP 改名为 MCPServer）。"
+        "请运行：pip install 'mcp<2' 或 pip install '.[mcp]'"
+    ) from exc
 
 engine = IntelliView()
 mcp = FastMCP("intelliview")

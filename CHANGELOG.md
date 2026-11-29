@@ -32,6 +32,8 @@
 - `intelliview demo` 改为 3 次错开日期的面试档案，报告卡进步曲线不再是两点水平线
 - 刷新 `report-card.png`（页脚统一为引擎版本）与 `social-preview.png`
   （修复底部文字重叠）
+- **MCP 2.x 兼容性**：`mcp` 2.x 将 `FastMCP` 改名为 `MCPServer`，导致 CI 安装最新版后
+  MCP 端到端测试失败。依赖约束改为 `mcp>=1.2,<2`，并在导入失败时给出可读提示
 
 ## [0.9.0] - 2026-11-29
 
