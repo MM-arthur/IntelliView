@@ -113,7 +113,8 @@ async def build_question_bank(
 ) -> str:
     """JD 定制面试用：把按 JD 解析出的考点（key_points）与针对性题目
     （question/category/difficulty easy|medium|hard/follow_up，建议 8-12 题）
-    存为持久题库并设为激活，后续模拟面试优先按此出题。"""
+    存为持久题库并设为激活，后续模拟面试优先按此出题。
+    岗位与题目完全相同则复用已有题库，不重复建档。"""
     return (
         await engine.build_question_bank(
             _ctx(),

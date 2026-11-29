@@ -83,6 +83,16 @@ set INTELLIVIEW_BASE_URL=https://你的端点/v1
 set INTELLIVIEW_MODEL=你的模型
 ```
 
+LLM 命令默认**流式输出**（含 function calling），退出时把完整对话保存到
+`<数据目录>/transcripts/chat-<id>.json` + `.md`，面试原话不再随终端关闭而丢失。可调项：
+
+```powershell
+intelliview interview --no-stream          # 终端 / 端点不支持流式时
+intelliview interview --no-transcript      # 不保存对话原文
+intelliview interview --max-context-tokens 16000   # 小上下文模型：超出预算时按整轮省略更早对话
+                                           # （system 与你的第一条消息始终保留），而不是直接 400
+```
+
 ### 方式 C：QwenPaw 插件
 
 ```powershell

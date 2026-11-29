@@ -108,6 +108,8 @@ def test_tool_roundtrip():
                 opening_message="把这道题记入错题本",
                 input_fn=lambda prompt: "quit",
                 print_fn=lambda text: out.write(str(text) + "\n"),
+                stream=False,
+                save_transcript=False,
             ),
         )
 
@@ -233,6 +235,17 @@ def test_bank_and_demo():
             rc = cli.main(["--data-dir", td, "bank", "use", "backend-python"])
         assert rc == 0, out.getvalue()
         assert "题库已生成并激活" in out.getvalue()
+
+        # 同一题包再 use 一次：复用原题库，不重复建档
+        out = io.StringIO()
+        with redirect_stdout(out):
+            rc = cli.main(["--data-dir", td, "bank", "use", "backend-python"])
+        assert rc == 0, out.getvalue()
+        assert "已存在，已重新激活" in out.getvalue()
+        banks = json.loads(
+            (Path(td) / "question_banks" / "index.json").read_text(encoding="utf-8"),
+        )
+        assert len(banks) == 1, banks
 
         out = io.StringIO()
         with redirect_stdout(out):

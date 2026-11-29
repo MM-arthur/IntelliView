@@ -18,8 +18,10 @@
                                            （默认 https://api.openai.com/v1）
     INTELLIVIEW_MODEL                      模型（默认 gpt-4o-mini）
     INTELLIVIEW_HOME                       数据目录（默认 ~/.intelliview）
+    INTELLIVIEW_MAX_CONTEXT_TOKENS         历史消息预算（默认 90000，超出自动省略）
 
-数据 100% 本地 JSON 落盘，不上传任何服务器。
+数据 100% 本地 JSON 落盘，不上传任何服务器。LLM 命令默认流式输出，并在退出时
+把完整对话保存到 <数据目录>/transcripts/（--no-transcript 可关闭）。
 """
 
 from __future__ import annotations
@@ -30,7 +32,9 @@ import json
 import os
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 _HERE = Path(__file__).resolve().parent
 
@@ -42,6 +46,7 @@ try:  # pip 安装后的形态：intelliview 包
         IntelliView,
         LocalContext,
         __version__,
+        _new_id,
     )
 except ImportError:  # 仓库源码形态：直接指向插件目录
     sys.path.insert(0, str(_HERE / "intelliview-plugin"))
@@ -52,6 +57,7 @@ except ImportError:  # 仓库源码形态：直接指向插件目录
         IntelliView,
         LocalContext,
         __version__,
+        _new_id,
     )
 
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
@@ -77,6 +83,80 @@ QUIT_WORDS = {"quit", "exit", "q", "/quit", "/exit", "退出"}
 MAX_TOOL_ROUNDS = 20
 # LLM 请求瞬时失败（网络抖动 / 限流）的自动重试等待秒数
 RETRY_DELAYS = (1.5, 4.0)
+# 送给模型的历史消息预算（粗估 token）。默认给 128k 上下文留足余量；
+# 用小上下文模型时通过 --max-context-tokens / INTELLIVIEW_MAX_CONTEXT_TOKENS 调小
+DEFAULT_MAX_CONTEXT_TOKENS = 90_000
+# 4xx 是客户端错误（鉴权 / 参数 / 不支持流式），重试没有意义
+_CLIENT_ERROR_STATUSES = {400, 401, 403, 404, 422}
+TRANSCRIPTS_DIR = "transcripts"
+
+
+class _StreamInterrupted(RuntimeError):
+    """流式响应已经向终端写出部分内容后中断：自动重试会让终端出现重复内容。"""
+
+
+def _default_stream(text: str) -> None:
+    sys.stdout.write(text)
+    sys.stdout.flush()
+
+
+class _TurnEmitter:
+    """一轮回复的流式出口：首片文本前写 "IntelliView: " 前缀，并记录是否已写出内容。"""
+
+    def __init__(self, sink):
+        self._sink = sink
+        self.written = False
+
+    def __call__(self, piece: str) -> None:
+        if not self.written:
+            self._sink("IntelliView: ")
+            self.written = True
+        self._sink(piece)
+
+
+def _request_turn(
+    client, model: str, model_messages: list[dict], print_fn, emitter,
+) -> tuple[SimpleNamespace, bool]:
+    """一次请求：流式优先；端点不支持流式则本次退回非流式。返回 (response, 是否用了流式)。"""
+    if emitter is None:
+        return _create_completion(client, model, model_messages, print_fn, None), False
+    try:
+        return (
+            _create_completion(client, model, model_messages, print_fn, emitter),
+            True,
+        )
+    except _StreamInterrupted:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        if emitter.written or not _stream_unsupported(exc):
+            raise
+        print_fn("⚠️ 当前端点不支持流式输出，已切换为非流式。")
+        return (
+            _create_completion(client, model, model_messages, print_fn, None),
+            False,
+        )
+
+
+def _status_of(exc: Exception) -> int | None:
+    status = getattr(exc, "status_code", None)
+    return status if isinstance(status, int) else None
+
+
+def _is_client_error(exc: Exception) -> bool:
+    return _status_of(exc) in _CLIENT_ERROR_STATUSES
+
+
+def _stream_unsupported(exc: Exception) -> bool:
+    """端点不支持 stream=True（常见于部分 OpenAI-compatible 网关）。"""
+    if _status_of(exc) not in (None, 400, 404, 422):
+        return False
+    text = str(exc).lower()
+    return (
+        _status_of(exc) in (400, 404, 422)
+        or "stream" in text
+        or "not supported" in text
+        or "unsupported" in text
+    )
 
 
 def _configure_streams() -> None:
@@ -125,10 +205,20 @@ async def chat_loop(
     opening_message: str = "",
     input_fn=input,
     print_fn=print,
+    stream: bool = True,
+    stream_fn=None,
+    max_context_tokens: int = DEFAULT_MAX_CONTEXT_TOKENS,
+    save_transcript: bool = True,
+    session_meta: dict | None = None,
 ) -> list[dict]:
     """通用对话循环：OpenAI-compatible function calling + IntelliView 引擎。
 
-    client / input_fn / print_fn 均可注入，便于离线测试。
+    - stream / stream_fn：流式输出；端点不支持时自动退回非流式
+    - max_context_tokens：送给模型的历史预算，超出按「轮次组」省略最早的消息
+      （system 与首条用户消息固定保留；完整 messages 不受影响）
+    - save_transcript：结束时把完整对话写到 transcripts/<id>.json + .md
+
+    client / input_fn / print_fn / stream_fn 均可注入，便于离线测试。
     返回完整 messages（便于断言工具调用是否落盘）。
     """
     if engine is None:
@@ -145,104 +235,153 @@ async def chat_loop(
     # 不等待用户输入
     follow_up = False
     tool_rounds = 0
+    sink = (stream_fn or _default_stream) if stream else None
+    started_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    meta = {"command": "chat", "model": model, **(session_meta or {})}
     print_fn("IntelliView CLI — 输入消息开始（quit 退出）")
-    while True:
-        if pending_user is not None:
-            messages.append({"role": "user", "content": pending_user})
-            pending_user = None
-        elif not follow_up:
-            try:
-                line = input_fn("你: ")
-            except (EOFError, KeyboardInterrupt):
-                break
-            if line.strip().lower() in QUIT_WORDS:
-                break
-            if not line.strip():
-                continue
-            messages.append({"role": "user", "content": line})
+    last_dropped = 0
+    try:
+        while True:
+            if pending_user is not None:
+                messages.append({"role": "user", "content": pending_user})
+                pending_user = None
+            elif not follow_up:
+                try:
+                    line = input_fn("你: ")
+                except (EOFError, KeyboardInterrupt):
+                    break
+                if line.strip().lower() in QUIT_WORDS:
+                    break
+                if not line.strip():
+                    continue
+                messages.append({"role": "user", "content": line})
 
-        try:
-            response = _create_completion(client, model, messages, print_fn)
-        except KeyboardInterrupt:
-            print_fn("\n已中断本轮请求。")
-            if messages and messages[-1]["role"] == "user":
-                messages.pop()  # 这条输入没有得到回复，撤回以便重新输入
-            follow_up = False
-            continue
-        except Exception as exc:  # noqa: BLE001 —— 网络/鉴权/超时等给出可读提示
-            print_fn(f"⚠️ 请求失败：{exc}")
-            if messages and messages[-1]["role"] == "user":
-                # 刚才那句话还没被回复：撤回它，让用户改写或直接重发，
-                # 而不是整场面试因一次网络抖动而终止
-                messages.pop()
-                print_fn("本轮输入已撤回，可重新输入（quit 退出）")
-                continue
-            print_fn(
-                "检查 INTELLIVIEW_BASE_URL / INTELLIVIEW_API_KEY / 网络"
-                "（quit 退出）"
-            )
-            break
-        message = response.choices[0].message
-        tool_calls = getattr(message, "tool_calls", None)
-        if tool_calls:
-            tool_rounds += 1
-            messages.append(
-                {
-                    "role": "assistant",
-                    "content": message.content or "",
-                    "tool_calls": [
-                        {
-                            "id": call.id,
-                            "type": "function",
-                            "function": {
-                                "name": call.function.name,
-                                "arguments": call.function.arguments,
-                            },
-                        }
-                        for call in tool_calls
-                    ],
-                },
-            )
-            for call in tool_calls:
-                answer = await _call_engine(
-                    engine, context,
-                    call.function.name, call.function.arguments,
+            model_messages, dropped = _trim_messages(messages, max_context_tokens)
+            if dropped != last_dropped:
+                if dropped:
+                    print_fn(
+                        f"✂️ 上下文过长，已省略更早 {dropped} 条消息"
+                        f"（预算 {max_context_tokens} tokens"
+                        + ("；完整对话仍会保存到记录）" if save_transcript else "）")
+                    )
+                last_dropped = dropped
+
+            emitter = _TurnEmitter(sink) if sink else None
+            try:
+                response, used_stream = _request_turn(
+                    client, model, model_messages, print_fn, emitter,
                 )
+            except KeyboardInterrupt:
+                print_fn("\n已中断本轮请求。")
+                if messages and messages[-1]["role"] == "user":
+                    messages.pop()  # 这条输入没有得到回复，撤回以便重新输入
+                follow_up = False
+                continue
+            except Exception as exc:  # noqa: BLE001 —— 网络/鉴权/超时等给出可读提示
+                lead = "\n" if emitter and emitter.written else ""
+                if isinstance(exc, _StreamInterrupted):
+                    print_fn(f"{lead}⚠️ 流式输出中断：{exc}")
+                else:
+                    print_fn(f"{lead}⚠️ 请求失败：{exc}")
+                if messages and messages[-1]["role"] == "user":
+                    # 刚才那句话还没被回复：撤回它，让用户改写或直接重发，
+                    # 而不是整场面试因一次网络抖动而终止
+                    messages.pop()
+                    print_fn("本轮输入已撤回，可重新输入（quit 退出）")
+                    continue
+                print_fn(
+                    "检查 INTELLIVIEW_BASE_URL / INTELLIVIEW_API_KEY / 网络"
+                    "（quit 退出）"
+                )
+                break
+            if emitter is not None and not used_stream:
+                sink = None  # 端点已退回非流式：本会话后续也不再尝试流式
+            message = response.choices[0].message
+            tool_calls = getattr(message, "tool_calls", None)
+            if tool_calls:
+                tool_rounds += 1
                 messages.append(
                     {
-                        "role": "tool",
-                        "tool_call_id": call.id,
-                        "content": answer,
+                        "role": "assistant",
+                        "content": message.content or "",
+                        "tool_calls": [
+                            {
+                                "id": call.id,
+                                "type": "function",
+                                "function": {
+                                    "name": call.function.name,
+                                    "arguments": call.function.arguments,
+                                },
+                            }
+                            for call in tool_calls
+                        ],
                     },
                 )
-                first_line = next(iter(answer.splitlines()), "")
-                print_fn(f"[tool] {call.function.name}: {first_line[:120]}")
-            follow_up = True  # 带着工具结果继续请求，不等待用户输入
-            if tool_rounds >= MAX_TOOL_ROUNDS:
-                # 到达上限：不再自动续跑，把控制权交回用户，避免模型死循环烧 token
-                print_fn(
-                    f"⚠️ 工具调用已连续 {MAX_TOOL_ROUNDS} 轮，已停止自动续跑；"
-                    "请输入新消息继续（quit 退出）"
-                )
-                follow_up = False
-            continue
+                for call in tool_calls:
+                    answer = await _call_engine(
+                        engine, context,
+                        call.function.name, call.function.arguments,
+                    )
+                    messages.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": call.id,
+                            "content": answer,
+                        },
+                    )
+                    first_line = next(iter(answer.splitlines()), "")
+                    print_fn(f"[tool] {call.function.name}: {first_line[:120]}")
+                follow_up = True  # 带着工具结果继续请求，不等待用户输入
+                if tool_rounds >= MAX_TOOL_ROUNDS:
+                    # 到达上限：不再自动续跑，把控制权交回用户，避免模型死循环烧 token
+                    print_fn(
+                        f"⚠️ 工具调用已连续 {MAX_TOOL_ROUNDS} 轮，已停止自动续跑；"
+                        "请输入新消息继续（quit 退出）"
+                    )
+                    follow_up = False
+                continue
 
-        text = message.content or ""
-        print_fn(f"IntelliView: {text}")
-        messages.append({"role": "assistant", "content": text})
-        follow_up = False
-        tool_rounds = 0
+            text = message.content or ""
+            if emitter and emitter.written:
+                print_fn("")  # 流式内容已逐字输出，这里只补换行
+            else:
+                print_fn(f"IntelliView: {text}")
+            messages.append({"role": "assistant", "content": text})
+            follow_up = False
+            tool_rounds = 0
+    finally:
+        if save_transcript and len(messages) > 1:
+            path = await _write_transcript(
+                context, messages, meta=meta, started_at=started_at, print_fn=print_fn,
+            )
+            if path:
+                print_fn(f"💬 对话记录：{path}")
     return messages
 
 
-def _create_completion(client, model: str, messages: list[dict], print_fn=print):
-    """调用 LLM；瞬时错误（网络抖动 / 限流）自动重试，仍失败则抛出。"""
+def _create_completion(
+    client, model: str, messages: list[dict], print_fn=print, emit=None,
+):
+    """调用 LLM；瞬时错误（网络抖动 / 限流）自动重试，仍失败则抛出。
+
+    emit 不为空时走流式并把文本片段实时交给它；流式输出中途断开不重试
+    （否则终端会出现重复内容），改抛 _StreamInterrupted。
+    4xx 客户端错误（鉴权 / 参数 / 不支持流式）不重试，交给上层处理。
+    """
     last_error: Exception | None = None
     for delay in (0.0, *RETRY_DELAYS):
         if delay:
             print_fn(f"⚠️ 请求失败（{last_error}），{delay:g} 秒后重试…")
             time.sleep(delay)
         try:
+            if emit is not None:
+                chunks = client.chat.completions.create(
+                    model=model,
+                    messages=messages,
+                    tools=OPENAI_TOOLS,
+                    stream=True,
+                )
+                return _consume_stream(chunks, emit)
             return client.chat.completions.create(
                 model=model,
                 messages=messages,
@@ -250,9 +389,202 @@ def _create_completion(client, model: str, messages: list[dict], print_fn=print)
             )
         except KeyboardInterrupt:
             raise
+        except _StreamInterrupted:
+            raise
         except Exception as exc:  # noqa: BLE001
+            if _is_client_error(exc):
+                raise
             last_error = exc
     raise last_error  # type: ignore[misc]
+
+
+def _consume_stream(chunks, emit) -> SimpleNamespace:
+    """把 OpenAI-compatible 的流式 chunk 拼成与非流式一致的 response 对象。"""
+    content: list[str] = []
+    calls: dict[int, dict] = {}
+    emitted = False
+    try:
+        for chunk in chunks:
+            choices = getattr(chunk, "choices", None) or []
+            if not choices:
+                continue
+            delta = getattr(choices[0], "delta", None)
+            if delta is None:
+                continue
+            piece = getattr(delta, "content", None)
+            if piece:
+                content.append(piece)
+                emitted = True
+                emit(piece)
+            for call in getattr(delta, "tool_calls", None) or []:
+                acc = calls.setdefault(
+                    call.index, {"id": "", "name": "", "arguments": ""},
+                )
+                if call.id:
+                    acc["id"] = call.id
+                function = getattr(call, "function", None)
+                if function is not None:
+                    if function.name:
+                        acc["name"] = function.name
+                    if function.arguments:
+                        acc["arguments"] += function.arguments
+    except KeyboardInterrupt:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        if emitted:
+            raise _StreamInterrupted(str(exc)) from exc
+        raise
+    tool_calls = [
+        SimpleNamespace(
+            id=call["id"],
+            type="function",
+            function=SimpleNamespace(
+                name=call["name"], arguments=call["arguments"],
+            ),
+        )
+        for _, call in sorted(calls.items())
+    ]
+    message = SimpleNamespace(
+        content="".join(content) or None,
+        tool_calls=tool_calls or None,
+    )
+    return SimpleNamespace(choices=[SimpleNamespace(message=message)])
+
+
+# ---------------------------------------------------------------------------
+# 上下文预算：超限时按「轮次组」省略最早的消息
+# ---------------------------------------------------------------------------
+
+
+def _estimate_tokens(message: dict) -> int:
+    """中英混排的粗估：约 3 字符 / token（宁可早裁，也不要超限报错）。"""
+    return max(1, (len(json.dumps(message, ensure_ascii=False)) + 2) // 3)
+
+
+def _group_turns(messages: list[dict]) -> list[list[dict]]:
+    """tool 结果必须紧跟带 tool_calls 的 assistant，裁剪时只能整组进出。"""
+    groups: list[list[dict]] = []
+    for message in messages:
+        if message.get("role") == "tool" and groups:
+            groups[-1].append(message)
+        else:
+            groups.append([message])
+    return groups
+
+
+def _trim_messages(
+    messages: list[dict], max_tokens: int,
+) -> tuple[list[dict], int]:
+    """返回 (送给模型的消息, 省略的条数)。
+
+    system 与首条用户消息（开场需求 / JD）固定保留；其余按轮次组从最新往回
+    装进预算，装不下的最早消息用一条 system 提示代替，让模型知道上下文被截断。
+    """
+    if max_tokens <= 0 or len(messages) <= 2:
+        return messages, 0
+    total = sum(_estimate_tokens(m) for m in messages)
+    if total <= max_tokens:
+        return messages, 0
+
+    system_message = messages[0]
+    first_user = next((m for m in messages if m.get("role") == "user"), None)
+    pinned_ids = {id(system_message)} | ({id(first_user)} if first_user else set())
+    groups = _group_turns(messages)
+    pinned = [g for g in groups if id(g[0]) in pinned_ids]
+    candidates = [g for g in groups if id(g[0]) not in pinned_ids]
+
+    notice = {
+        "role": "system",
+        "content": (
+            "（系统提示：更早的对话因上下文长度限制已省略；请结合用户画像与"
+            "最近几轮继续，不要重复已经问过的问题。）"
+        ),
+    }
+    used = sum(_estimate_tokens(m) for g in pinned for m in g)
+    used += _estimate_tokens(notice)
+    kept: list[list[dict]] = []
+    for group in reversed(candidates):
+        cost = sum(_estimate_tokens(m) for m in group)
+        if kept and used + cost > max_tokens:
+            break
+        kept.insert(0, group)
+        used += cost
+
+    dropped_groups = candidates[: len(candidates) - len(kept)]
+    dropped = sum(len(g) for g in dropped_groups)
+    if not dropped:
+        return messages, 0
+    trimmed = [m for g in pinned for m in g] + [notice] + [m for g in kept for m in g]
+    return trimmed, dropped
+
+
+# ---------------------------------------------------------------------------
+# 对话记录（transcripts/）：CLI 退出即留档，面试原话不再丢失
+# ---------------------------------------------------------------------------
+
+
+def _render_transcript_md(transcript: dict) -> str:
+    lines = [
+        f"# IntelliView 对话记录 · {transcript.get('command', 'chat')}",
+        "",
+        f"- 时间：{transcript['started_at']} → {transcript['ended_at']}",
+        f"- 模型：{transcript.get('model', '')}",
+        f"- 用户发言 {transcript.get('turns', 0)} 轮 · 工具调用 "
+        f"{transcript.get('tool_calls', 0)} 次",
+        "",
+        "---",
+        "",
+    ]
+    previous_role = None
+    for message in transcript["messages"]:
+        role = message.get("role")
+        if role == "system":
+            continue  # 系统提示词（含画像注入）只在 JSON 版里
+        if role == "assistant" and previous_role == "tool":
+            lines.append("")
+        if role == "user":
+            lines += [f"**你**：{message.get('content', '')}", ""]
+        elif role == "assistant":
+            if message.get("content"):
+                lines += [f"**IntelliView**：{message['content']}", ""]
+            for call in message.get("tool_calls") or []:
+                lines.append(f"- 🔧 调用工具 `{call['function']['name']}`")
+            if message.get("tool_calls"):
+                lines.append("")
+        elif role == "tool":
+            first = next(iter(str(message.get("content", "")).splitlines()), "")
+            lines.append(f"  - ↳ {first[:200]}")
+        previous_role = role
+    return "\n".join(lines).rstrip() + "\n"
+
+
+async def _write_transcript(
+    context, messages: list[dict], *, meta: dict, started_at: str, print_fn=print,
+) -> str | None:
+    """把完整对话写到 transcripts/<id>.json + .md，返回 .md 路径（失败返回 None）。"""
+    transcript_id = f"chat-{_new_id()}"
+    transcript = {
+        "id": transcript_id,
+        "command": meta.get("command", "chat"),
+        "model": meta.get("model", ""),
+        "started_at": started_at,
+        "ended_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "turns": sum(1 for m in messages if m.get("role") == "user"),
+        "tool_calls": sum(
+            len(m.get("tool_calls") or []) for m in messages if m.get("role") == "assistant"
+        ),
+        "messages": messages,
+    }
+    try:
+        await context.storage.awrite_json(f"{TRANSCRIPTS_DIR}/{transcript_id}.json", transcript)
+        await context.storage.awrite_bytes(
+            f"{TRANSCRIPTS_DIR}/{transcript_id}.md",
+            _render_transcript_md(transcript).encode("utf-8"),
+        )
+    except Exception as exc:  # noqa: BLE001 —— 记录失败不影响主流程
+        print_fn(f"⚠️ 对话记录保存失败：{exc}")
+        return None
+    return str(context.storage._path(f"{TRANSCRIPTS_DIR}/{transcript_id}.md"))  # noqa: SLF001
 
 
 def _make_client(args: argparse.Namespace):
@@ -691,19 +1023,38 @@ def build_parser() -> argparse.ArgumentParser:
         epilog=(
             "免 LLM 命令：profile / history / report <id> / cards / bank / demo\n"
             "需要 LLM：chat（默认）/ interview / drill\n"
+            "  --no-stream             关闭流式输出（终端或端点不支持时）\n"
+            "  --no-transcript         不保存本次对话原文（默认存到 transcripts/）\n"
+            "  --max-context-tokens N  历史消息预算，超出自动省略更早对话\n"
             "环境变量：INTELLIVIEW_API_KEY / INTELLIVIEW_BASE_URL / "
-            "INTELLIVIEW_MODEL / INTELLIVIEW_HOME"
+            "INTELLIVIEW_MODEL / INTELLIVIEW_HOME / INTELLIVIEW_MAX_CONTEXT_TOKENS"
         ),
         parents=[common],
     )
     sub = parser.add_subparsers(dest="command")
 
+    def add_llm_options(parser: argparse.ArgumentParser) -> argparse.ArgumentParser:
+        parser.add_argument(
+            "--no-stream", action="store_true", help="关闭流式输出，等完整回复再显示",
+        )
+        parser.add_argument(
+            "--no-transcript", action="store_true",
+            help="不把本次对话原文保存到 transcripts/",
+        )
+        parser.add_argument(
+            "--max-context-tokens", type=int, default=None,
+            help="送给模型的历史消息预算（默认 INTELLIVIEW_MAX_CONTEXT_TOKENS 或 "
+                 f"{DEFAULT_MAX_CONTEXT_TOKENS}）",
+        )
+        return parser
+
     chat = sub.add_parser(
         "chat", parents=[common], help="自由聊天（默认命令，可带开场消息）",
     )
     chat.add_argument("message", nargs="*", help="开场消息（可选）")
-    sub.add_parser("interview", parents=[common], help="一场模拟面试")
-    sub.add_parser("drill", parents=[common], help="今天的错题特训")
+    add_llm_options(chat)
+    add_llm_options(sub.add_parser("interview", parents=[common], help="一场模拟面试"))
+    add_llm_options(sub.add_parser("drill", parents=[common], help="今天的错题特训"))
     sub.add_parser("profile", parents=[common], help="查看用户画像")
     history = sub.add_parser("history", parents=[common], help="面试历史与趋势")
     history.add_argument("--limit", type=int, default=10)
@@ -725,6 +1076,17 @@ def build_parser() -> argparse.ArgumentParser:
 
 def _option(args, name: str, fallback: str = "") -> str:
     return getattr(args, name, None) or fallback
+
+
+def _env_int(name: str, fallback: int) -> int:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return fallback
+    try:
+        return int(raw)
+    except ValueError:
+        print(f"⚠️ {name}={raw!r} 不是整数，忽略，使用默认值 {fallback}", file=sys.stderr)
+        return fallback
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -774,8 +1136,18 @@ def main(argv: list[str] | None = None) -> int:
     opening = openings.get(args.command, "")
     if args.command == "chat" and getattr(args, "message", None):
         opening = " ".join(args.message)
+    max_context_tokens = (
+        getattr(args, "max_context_tokens", None)
+        or _env_int("INTELLIVIEW_MAX_CONTEXT_TOKENS", DEFAULT_MAX_CONTEXT_TOKENS)
+    )
     asyncio.run(
-        chat_loop(client, model, context, opening_message=opening)
+        chat_loop(
+            client, model, context, opening_message=opening,
+            stream=not getattr(args, "no_stream", False),
+            save_transcript=not getattr(args, "no_transcript", False),
+            max_context_tokens=max_context_tokens,
+            session_meta={"command": args.command},
+        )
     )
     return 0
 

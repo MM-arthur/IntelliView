@@ -85,6 +85,18 @@ set INTELLIVIEW_BASE_URL=https://your-endpoint/v1
 set INTELLIVIEW_MODEL=your-model
 ```
 
+LLM commands stream the reply token by token (tool calls included) and, when you
+quit, save the full conversation to `<data-dir>/transcripts/chat-<id>.json` + `.md`
+so the interview transcript is never lost. Knobs:
+
+```powershell
+intelliview interview --no-stream          # terminal / endpoint doesn't like streaming
+intelliview interview --no-transcript      # don't keep the raw conversation
+intelliview interview --max-context-tokens 16000   # small-context model: older turns
+                                           # are dropped in whole rounds (system + your
+                                           # first message always kept) instead of 400ing
+```
+
 ### Option C: QwenPaw plugin
 
 ```powershell

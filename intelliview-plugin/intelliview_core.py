@@ -20,6 +20,7 @@
 """
 
 import asyncio
+import hashlib
 import html as _html
 import json
 import logging
@@ -34,7 +35,7 @@ from pathlib import Path
 from typing import Any
 
 # 版本唯一来源：__init__ / pyproject / plugin.json / CI 一致性测试都对齐这里
-__version__ = "0.8.1"
+__version__ = "0.9.0"
 
 _LOG = logging.getLogger("intelliview")
 
@@ -191,6 +192,17 @@ async def _save_cards(storage, cards: list) -> None:
 
 def _normalize_question(text: Any) -> str:
     return " ".join(str(text or "").split())
+
+
+def _fingerprint_bank(position: Any, questions: Any) -> str:
+    """岗位 + 题目的内容指纹：同一题包重复 `bank use` 时复用已有题库，不重复建档。"""
+    payload = json.dumps(
+        {"position": str(position or ""), "questions": questions or []},
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha1(payload.encode("utf-8")).hexdigest()[:12]
 
 
 def _due_cards(cards: list) -> list:
@@ -1037,29 +1049,47 @@ class IntelliView:
         arguments: dict,
     ) -> EngineResult:
         storage = context.storage
-        bank_id = f"bank-{_new_id()}"
         questions = arguments.get("questions") or []
+        position = str(arguments.get("position") or "未指定岗位").strip()
+        fingerprint = _fingerprint_bank(position, questions)
         record = {
-            "id": bank_id,
+            "id": "",
             "created_at": _now_str(),
-            "position": str(arguments.get("position") or "未指定岗位").strip(),
+            "position": position,
             "jd_text": str(arguments.get("jd_text") or "").strip()[:2000],
             "key_points": [str(k) for k in (arguments.get("key_points") or []) if k],
             "questions": questions,
+            "fingerprint": fingerprint,
         }
+        reused = False
         try:
             async with self._write_lock():
-                await storage.awrite_json(f"{BANKS_DIR}/{bank_id}.json", record)
                 banks = await _load_json(storage, BANK_INDEX_FILE, []) or []
-                banks = [
-                    b for b in banks if isinstance(b, dict) and b.get("id") != bank_id
-                ]
+                banks = [b for b in banks if isinstance(b, dict)]
+                existing = next(
+                    (b for b in banks if b.get("fingerprint") == fingerprint), None,
+                )
+                bank_id = f"bank-{_new_id()}"
+                if existing and await _load_json(
+                    storage, f"{BANKS_DIR}/{existing.get('id')}.json", None,
+                ):
+                    # 同一岗位 + 同一题目：复用旧 ID，只刷新内容并重新激活
+                    bank_id = str(existing["id"])
+                    record["created_at"] = (
+                        existing.get("created_at") or record["created_at"]
+                    )
+                    reused = True
+                record["id"] = bank_id
+                await storage.awrite_json(f"{BANKS_DIR}/{bank_id}.json", record)
+                banks = [b for b in banks if b.get("id") != bank_id]
                 banks.append(
                     {
                         "id": bank_id,
                         "created_at": record["created_at"],
+                        "updated_at": _now_str(),
                         "position": record["position"],
                         "question_count": len(questions),
+                        "fingerprint": fingerprint,
                     },
                 )
                 await storage.awrite_json(BANK_INDEX_FILE, banks)
@@ -1072,11 +1102,13 @@ class IntelliView:
             return EngineResult(text=f"题库存档失败：{error}", is_error=True)
 
         lines = [
-            "## 📚 题库已生成并激活",
+            "## 📚 题库已存在，已重新激活" if reused else "## 📚 题库已生成并激活",
             "",
             f"- 题库 ID：`{bank_id}`（{len(questions)} 题）",
             f"- 岗位：{record['position']}",
         ]
+        if reused:
+            lines.append("- 岗位与题目与已有题库完全一致，复用原档案（不重复建档）")
         if record["key_points"]:
             lines += ["", "### 考点", ""]
             lines += [f"- {k}" for k in record["key_points"]]
@@ -1578,7 +1610,8 @@ TOOL_DEFINITIONS = [
         "description": (
                     "JD 定制面试用：把按 JD 解析出的考点与针对性题目存为持久题库，"
                     "并设为激活题库，后续模拟面试优先按此出题。"
-                    "JD 解析与题目生成由你（agent）完成，本工具负责持久化与格式化。"
+                    "JD 解析与题目生成由你（agent）完成，本工具负责持久化与格式化；"
+                    "岗位与题目都相同的情况下会复用已有题库而不是重复建档。"
                 ),
         "input_schema": {
                     "type": "object",

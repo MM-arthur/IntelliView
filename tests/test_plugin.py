@@ -221,6 +221,30 @@ async def test_question_bank():
         assert profile["active_question_bank"] == bank_id
         loaded = text_of(await engine.load_user_profile(ctx, {}))
         assert "当前激活题库" in loaded
+
+        # 同一岗位 + 同一题目再建一次：复用原题库 ID，index 不增长
+        again = text_of(await engine.build_question_bank(ctx, {
+            "position": "后端开发工程师", "jd_text": "换了 JD 文案也没关系",
+            "key_points": ["MySQL"], "questions": questions,
+        }))
+        assert "已存在，已重新激活" in again and bank_id in again
+        banks_again = json.loads(
+            (root / "question_banks" / "index.json").read_text(encoding="utf-8"),
+        )
+        assert len(banks_again) == 1 and banks_again[0]["id"] == bank_id
+
+        # 题目变了 → 视为新题库
+        changed = list(questions) + [{
+            "question": "Q4：讲解 MVCC", "category": "数据库", "difficulty": "hard",
+        }]
+        third = text_of(await engine.build_question_bank(ctx, {
+            "position": "后端开发工程师", "questions": changed,
+        }))
+        assert "题库已生成并激活" in third
+        banks_third = json.loads(
+            (root / "question_banks" / "index.json").read_text(encoding="utf-8"),
+        )
+        assert len(banks_third) == 2
         print(f"PASS  build_question_bank: {bank_id} 已激活并出现在画像")
 
 

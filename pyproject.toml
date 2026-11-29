@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "intelliview"
 # 版本唯一来源是 intelliview-plugin/intelliview_core.py 的 __version__；
 # tests/test_packaging.py 会校验这里、__init__.py、plugin.json 三处一致。
-version = "0.8.1"
+version = "0.9.0"
 description = "AI interview coach that remembers your mistakes: error cards, spaced repetition, HTML report cards."
 readme = "README.md"
 requires-python = ">=3.10"
