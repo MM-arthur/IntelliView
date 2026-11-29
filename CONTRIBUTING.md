@@ -44,8 +44,8 @@ python cli.py bank validate questions
 ```
 
 On Windows, `intelliview demo` must keep working even when stdout is a GBK
-pipe. If you touch CLI output or encoding, run the test suite in a Windows
-shell or CI.
+pipe. If you touch CLI output or encoding, run the test suite locally in a
+Windows shell.
 
 ## Project map
 
@@ -99,7 +99,7 @@ extension points.
 - Fill in the PR template and link the relevant issue.
 - Add a `CHANGELOG.md` entry under `Unreleased` for user-visible changes.
 - Never commit API keys, `.env`, interview transcripts, or personal data.
-- Make sure CI is green on Linux and Windows.
+- Make sure CI is green.
 
 ## Security and privacy
 

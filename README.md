@@ -158,7 +158,7 @@ Pack format and quality bar: [`questions/README.md`](./questions/README.md) +
 ## 🤝 Contributing
 
 - **Question banks**: add a pack in [`questions/`](./questions/README.md) — schema + validator + PR checklist ready
-- **Code**: `pip install -e ".[cli,mcp,dev]"` then `pytest` (50+ cases: engine, storage, CLI, MCP e2e) and `ruff check cli.py mcp_server.py intelliview-plugin tests` — CI runs the same on Linux, macOS, Windows
+- **Code**: `pip install -e ".[cli,mcp,dev]"` then `pytest` (50+ cases: engine, storage, CLI, MCP e2e) and `ruff check cli.py mcp_server.py intelliview-plugin tests` — CI runs the same checks on Ubuntu
 - Start with the [`good first issue` label](https://github.com/MM-arthur/IntelliView/labels/good%20first%20issue)
 - Read [`CONTRIBUTING.md`](./CONTRIBUTING.md) before opening a PR; architecture notes are in [`ARCHITECTURE.md`](./ARCHITECTURE.md)
 - The engine/adapter boundary is clean — new runtime adapters welcome (Telegram / WeChat / Slack…)

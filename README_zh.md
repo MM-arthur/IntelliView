@@ -153,7 +153,7 @@ python cli.py bank validate questions  # 贡献者自检
 ## 🤝 贡献
 
 - **题库贡献**：在 [`questions/`](./questions/README.md) 加一个岗位包 —— Schema、校验器、PR checklist 都已就绪
-- **代码贡献**：`pip install -e ".[cli,mcp,dev]"` 后跑 `pytest`（50+ 个用例：引擎 / 存储 / CLI / MCP 端到端）与 `ruff check cli.py mcp_server.py intelliview-plugin tests`；CI 在 Linux / macOS / Windows 上跑同一套
+- **代码贡献**：`pip install -e ".[cli,mcp,dev]"` 后跑 `pytest`（50+ 个用例：引擎 / 存储 / CLI / MCP 端到端）与 `ruff check cli.py mcp_server.py intelliview-plugin tests`；CI 在 Ubuntu 上跑同一套
 - 从 [`good first issue` 标签](https://github.com/MM-arthur/IntelliView/labels/good%20first%20issue) 开始
 - 提 PR 前先读 [`CONTRIBUTING.md`](./CONTRIBUTING.md)；架构说明见 [`ARCHITECTURE.md`](./ARCHITECTURE.md)
 - 引擎与适配器边界清晰，欢迎新的运行时适配器（Telegram / 微信 / Slack…）
