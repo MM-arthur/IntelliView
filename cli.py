@@ -29,6 +29,7 @@ import asyncio
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 _HERE = Path(__file__).resolve().parent
@@ -40,6 +41,7 @@ try:  # pip 安装后的形态：intelliview 包
         TOOL_DEFINITIONS,
         IntelliView,
         LocalContext,
+        __version__,
     )
 except ImportError:  # 仓库源码形态：直接指向插件目录
     sys.path.insert(0, str(_HERE / "intelliview-plugin"))
@@ -49,6 +51,7 @@ except ImportError:  # 仓库源码形态：直接指向插件目录
         TOOL_DEFINITIONS,
         IntelliView,
         LocalContext,
+        __version__,
     )
 
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
@@ -69,6 +72,28 @@ OPENAI_TOOLS = [
 TOOL_BY_NAME = {definition["name"]: definition for definition in TOOL_DEFINITIONS}
 
 QUIT_WORDS = {"quit", "exit", "q", "/quit", "/exit", "退出"}
+
+# 单轮对话内允许的最大「工具调用 → 回填 → 再请求」次数，防止模型死循环烧 token
+MAX_TOOL_ROUNDS = 20
+# LLM 请求瞬时失败（网络抖动 / 限流）的自动重试等待秒数
+RETRY_DELAYS = (1.5, 4.0)
+
+
+def _configure_streams() -> None:
+    """让终端输出在任意平台编码下都不会崩。
+
+    中文 Windows 的 stdout 若是管道/重定向（Git Bash、VS Code 任务、``| less``），
+    编码为 GBK，print 里的 emoji（🧑‍💼 / ✅ / ⚠️）会抛 UnicodeEncodeError。
+    这里统一改成不可编码字符用 ``?`` 代替；真正的控制台（PEP 528）本来就是 UTF-8，不受影响。
+    """
+    for stream in (sys.stdout, sys.stderr, sys.stdin):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(errors="replace")
+        except (ValueError, OSError):  # 已关闭 / 不支持的流
+            pass
 
 
 # ---------------------------------------------------------------------------
@@ -96,7 +121,7 @@ async def chat_loop(
     client,
     model: str,
     context,
-    engine: IntelliView = None,
+    engine: IntelliView | None = None,
     opening_message: str = "",
     input_fn=input,
     print_fn=print,
@@ -115,10 +140,11 @@ async def chat_loop(
         system += "\n\n" + "\n".join(injections)
     messages: list[dict] = [{"role": "system", "content": system}]
 
-    pending_user = opening_message
+    pending_user = opening_message or None
     # follow_up = True 表示上一轮模型发起了工具调用，带着结果直接再请求，
     # 不等待用户输入
     follow_up = False
+    tool_rounds = 0
     print_fn("IntelliView CLI — 输入消息开始（quit 退出）")
     while True:
         if pending_user is not None:
@@ -136,13 +162,21 @@ async def chat_loop(
             messages.append({"role": "user", "content": line})
 
         try:
-            response = client.chat.completions.create(
-                model=model,
-                messages=messages,
-                tools=OPENAI_TOOLS,
-            )
+            response = _create_completion(client, model, messages, print_fn)
+        except KeyboardInterrupt:
+            print_fn("\n已中断本轮请求。")
+            if messages and messages[-1]["role"] == "user":
+                messages.pop()  # 这条输入没有得到回复，撤回以便重新输入
+            follow_up = False
+            continue
         except Exception as exc:  # noqa: BLE001 —— 网络/鉴权/超时等给出可读提示
             print_fn(f"⚠️ 请求失败：{exc}")
+            if messages and messages[-1]["role"] == "user":
+                # 刚才那句话还没被回复：撤回它，让用户改写或直接重发，
+                # 而不是整场面试因一次网络抖动而终止
+                messages.pop()
+                print_fn("本轮输入已撤回，可重新输入（quit 退出）")
+                continue
             print_fn(
                 "检查 INTELLIVIEW_BASE_URL / INTELLIVIEW_API_KEY / 网络"
                 "（quit 退出）"
@@ -151,6 +185,7 @@ async def chat_loop(
         message = response.choices[0].message
         tool_calls = getattr(message, "tool_calls", None)
         if tool_calls:
+            tool_rounds += 1
             messages.append(
                 {
                     "role": "assistant",
@@ -180,15 +215,44 @@ async def chat_loop(
                         "content": answer,
                     },
                 )
-                print_fn(f"[tool] {call.function.name}: {answer.splitlines()[0][:120]}")
+                first_line = next(iter(answer.splitlines()), "")
+                print_fn(f"[tool] {call.function.name}: {first_line[:120]}")
             follow_up = True  # 带着工具结果继续请求，不等待用户输入
+            if tool_rounds >= MAX_TOOL_ROUNDS:
+                # 到达上限：不再自动续跑，把控制权交回用户，避免模型死循环烧 token
+                print_fn(
+                    f"⚠️ 工具调用已连续 {MAX_TOOL_ROUNDS} 轮，已停止自动续跑；"
+                    "请输入新消息继续（quit 退出）"
+                )
+                follow_up = False
             continue
 
         text = message.content or ""
         print_fn(f"IntelliView: {text}")
         messages.append({"role": "assistant", "content": text})
         follow_up = False
+        tool_rounds = 0
     return messages
+
+
+def _create_completion(client, model: str, messages: list[dict], print_fn=print):
+    """调用 LLM；瞬时错误（网络抖动 / 限流）自动重试，仍失败则抛出。"""
+    last_error: Exception | None = None
+    for delay in (0.0, *RETRY_DELAYS):
+        if delay:
+            print_fn(f"⚠️ 请求失败（{last_error}），{delay:g} 秒后重试…")
+            time.sleep(delay)
+        try:
+            return client.chat.completions.create(
+                model=model,
+                messages=messages,
+                tools=OPENAI_TOOLS,
+            )
+        except KeyboardInterrupt:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            last_error = exc
+    raise last_error  # type: ignore[misc]
 
 
 def _make_client(args: argparse.Namespace):
@@ -211,7 +275,7 @@ def _make_client(args: argparse.Namespace):
             "LLM 命令需要 openai SDK：pip install 'intelliview[cli]'",
             file=sys.stderr,
         )
-        raise SystemExit(2)
+        raise SystemExit(2) from None
     base_url = getattr(args, "base_url", "") or os.environ.get(
         "INTELLIVIEW_BASE_URL", DEFAULT_BASE_URL
     )
@@ -615,10 +679,21 @@ def build_parser() -> argparse.ArgumentParser:
         "--model", default=argparse.SUPPRESS,
         help="模型名（默认 INTELLIVIEW_MODEL 或 gpt-4o-mini）",
     )
+    common.add_argument(
+        "--version", action="version", version=f"intelliview {__version__}",
+        help="显示版本号并退出",
+    )
 
     parser = argparse.ArgumentParser(
         prog="intelliview",
         description="AI 面试教练 CLI：错题闭环 + 面试档案 + 可视化报告卡（数据全本地）",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "免 LLM 命令：profile / history / report <id> / cards / bank / demo\n"
+            "需要 LLM：chat（默认）/ interview / drill\n"
+            "环境变量：INTELLIVIEW_API_KEY / INTELLIVIEW_BASE_URL / "
+            "INTELLIVIEW_MODEL / INTELLIVIEW_HOME"
+        ),
         parents=[common],
     )
     sub = parser.add_subparsers(dest="command")
@@ -653,9 +728,14 @@ def _option(args, name: str, fallback: str = "") -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
+    _configure_streams()
     argv = list(sys.argv[1:] if argv is None else argv)
     commands = {"chat", "interview", "drill", "profile",
                 "history", "report", "cards", "bank", "demo"}
+    if argv and argv[0] in {"-h", "--help"}:
+        # 裸 --help 展示总览（否则会被默认派发成 `chat --help`）
+        build_parser().print_help()
+        return 0
     if not any(token in commands for token in argv):
         # `intelliview` / `intelliview --model x` / `intelliview "练一下 Redis"`
         # 都默认进入 chat；自由文本作为开场消息

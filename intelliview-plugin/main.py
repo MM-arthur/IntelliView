@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""IntelliView 面试助手 —— QwenPaw 适配器（v0.4）。
+"""IntelliView 面试助手 —— QwenPaw 适配器。
 
 核心引擎见 intelliview_core.py（运行时无关）；本文件只做 QwenPaw 接入：
 注册 skills / persona / 画像钩子 / 9 个工具，并把引擎结果包成 ToolResult。
@@ -12,12 +12,6 @@ _HERE = str(Path(__file__).resolve().parent)
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
-from intelliview_core import (  # noqa: E402
-    PERSONA,
-    TOOL_DEFINITIONS,
-    EngineResult,
-    IntelliView,
-)
 from qwenpaw.plugins import PluginContext  # noqa: E402
 from qwenpaw.plugins.hooks import (  # noqa: E402
     ContextInjection,
@@ -29,6 +23,13 @@ from qwenpaw.plugins.messages import ContentBlock  # noqa: E402
 from qwenpaw.plugins.prompts import PromptSpec  # noqa: E402
 from qwenpaw.plugins.skills import SkillSpec  # noqa: E402
 from qwenpaw.plugins.tools import ToolResult, ToolSpec  # noqa: E402
+
+from intelliview_core import (  # noqa: E402
+    PERSONA,
+    TOOL_DEFINITIONS,
+    EngineResult,
+    IntelliView,
+)
 
 
 def _wrap(result: EngineResult) -> ToolResult:

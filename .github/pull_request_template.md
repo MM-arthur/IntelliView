@@ -13,5 +13,6 @@
 
 ### 代码 PR Checklist
 
-- [ ] 本地跑过相关自检（`python tests/test_plugin.py` / `tests/test_mcp_server.py` / `tests/test_cli.py`）
+- [ ] `pip install ".[cli,mcp,dev]"` 后本地跑过 `pytest` 与 `ruff check .`（CI 会跑同一套）
 - [ ] 引擎保持零 SDK 依赖；适配器改动不引入宿主知识
+- [ ] 若改了 `intelliview_core.py` 的 `__version__`，同步更新 `pyproject.toml` / `plugin.json` / `CHANGELOG.md`（有测试守护）

@@ -6,7 +6,7 @@
 
 [中文文档](./README_zh.md) · [Changelog](./CHANGELOG.md) · [MIT License](./LICENSE)
 
-[![CI](https://github.com/MM-arthur/IntelliView/actions/workflows/question-packs.yml/badge.svg)](https://github.com/MM-arthur/IntelliView/actions/workflows/question-packs.yml)
+[![CI](https://github.com/MM-arthur/IntelliView/actions/workflows/ci.yml/badge.svg)](https://github.com/MM-arthur/IntelliView/actions/workflows/ci.yml)
 [![Question packs](https://img.shields.io/badge/question%20packs-13-green)](questions/README.md)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow)](LICENSE)
@@ -145,5 +145,6 @@ Pack format and quality bar: [`questions/README.md`](./questions/README.md) +
 ## 🤝 Contributing
 
 - **Question banks**: add a pack in [`questions/`](./questions/README.md) — schema + validator + PR checklist ready
+- **Code**: `pip install ".[cli,mcp,dev]"` then `pytest` (30+ cases: engine, storage, CLI, MCP e2e) and `ruff check .` — CI runs the same on Python 3.10/3.12 + Windows
 - Good first issues will be labeled soon
 - The engine/adapter boundary is clean — new runtime adapters welcome (Telegram / WeChat / Slack…)

@@ -1,33 +1,26 @@
-# 忽略 Python 字节码文件
-*.pyc
-*.pyo
+# Python
 __pycache__/
-# 忽略环境文件和配置文件
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+
+# 环境与密钥（永不入库）
 .env
+.env.*
 config.py
-# 忽略日志文件
-*.log
-# 模型文件（大型二进制文件）
-src/rag/models/
-models/
-# 数据持久化（本地私有）
+
+# 本地私有数据（面试档案 / 错题本 / 报告卡）
 data/
-src/rag/faiss_index/
-# IDE配置文件
+*.log
+
+# 本地演示产物与 IDE / Agent 工具目录
+.screenshots/
 .vscode/
 .idea/
 .trae/
 .agents/
 skills-lock.json
 skills/_registry.json
-yolov8n.pt
-scripts/
-exp/
-# 本地演示产物（demo 报告卡、截图），不入库
-.screenshots/
-# 本地测试/自检脚本，不入库
-tests/
-# Python 打包产物，不入库
-build/
-dist/
-*.egg-info/

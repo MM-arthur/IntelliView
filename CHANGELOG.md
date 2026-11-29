@@ -4,6 +4,35 @@
 
 > 本项目同时是一部**架构演化史**：从 LangGraph 全栈单体 → 多 Agent 编排 → QwenPaw 插件 → 一引擎多适配器。完整演化过程（含架构图与升级路径）见文末[「附录 · 架构演化史」](#附录--架构演化史)。
 
+## [0.8.1] - 2026-11-29
+
+### Fixed
+
+- **中文 Windows 首跑崩溃**：`intelliview demo`（README 第一条命令）在 stdout 为 GBK
+  管道/重定向（Git Bash、VS Code 任务、`| less`、`> out.txt`）时，因 emoji 输出抛
+  `UnicodeEncodeError` 退出。现在 CLI 启动时统一把不可编码字符替换为 `?`，任何编码下都不会崩
+- **本地数据安全**：JSON 写入改为原子写（tmp + `os.replace`）；读取到损坏的 JSON 时
+  先备份为 `<name>.corrupt-<时间戳>` 再按空数据处理，不再被下一次写入静默覆盖
+- **版本号四处漂移**：`pyproject.toml` / `__init__.py` / `plugin.json` 停在 0.6.0，
+  报告卡页脚写着 v0.3。统一以引擎 `__version__` 为准，并加一致性测试防再犯
+- CLI 一次网络抖动不再直接终止整场面试：自动重试 2 次；仍失败则撤回该轮输入让用户重发
+- 工具调用循环加上限（20 轮），模型死循环不再无限烧 token
+- `rating` 传成字符串/脏值时不再让整次存档失败；空工具结果不再触发 `IndexError`
+
+### Changed
+
+- 报告卡页脚改为运行时无关的 `IntelliView v{version}`（之前硬编码 "QwenPaw 插件生成"）
+- 引擎写路径加 `asyncio.Lock`，MCP / 插件宿主并发调用工具时不会互相覆盖 index / profile / 错题本
+- 新增 `intelliview --version`
+
+### Added（工程）
+
+- **测试终于入库**：`tests/` 此前被 `.gitignore` 忽略，仓库实际零测试。现在 16 个既有
+  自检 + 新增存储/CLI 鲁棒性测试共 30+ 个用例全部纳入 `pytest`（async 用例不再被静默跳过）
+- CI 从「只校验题包」升级为完整流水线：ruff → pytest（3.10 / 3.12）→ 题包校验 →
+  `pip install` 后的入口冒烟（`--version` / `demo` / `cards`）
+- `[tool.ruff]` 配置、`py.typed` 类型标记、`dev` 可选依赖（`pip install ".[dev]"`）
+
 ## [0.8.0] - 2026-11-28
 
 ### Added

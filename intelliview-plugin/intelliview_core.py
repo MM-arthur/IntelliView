@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""IntelliView 核心引擎（v0.4）—— 运行时无关的数据基座 + 错题训练闭环。
+"""IntelliView 核心引擎 —— 运行时无关的数据基座 + 错题训练闭环。
 
 本模块不依赖任何宿主 SDK：QwenPaw / MCP / CLI 适配器各自注入满足鸭子
 类型的 context（storage / logger / media），全部面试数据落盘为本地 JSON。
@@ -19,14 +19,24 @@
     到期错题经 PRE_DISPATCH 钩子在每次对话自动催练
 """
 
+import asyncio
 import html as _html
 import json
+import logging
 import math
+import os
 import secrets
 import string as _string
+import weakref
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any
+
+# 版本唯一来源：__init__ / pyproject / plugin.json / CI 一致性测试都对齐这里
+__version__ = "0.8.1"
+
+_LOG = logging.getLogger("intelliview")
 
 PERSONA = (
     "你是用户的个人 AI 面试助手（IntelliView）。"
@@ -213,7 +223,11 @@ def _merge_error_cards(cards: list, record: dict) -> tuple:
     }
     for question in record.get("questions", []):
         rating = question.get("rating")
-        if rating is None or int(rating) > AUTO_CARD_MAX_RATING:
+        try:
+            score = int(rating) if rating is not None else None
+        except (TypeError, ValueError):
+            score = None
+        if score is None or score > AUTO_CARD_MAX_RATING:
             continue
         text = str(question.get("question") or "").strip()
         if not text:
@@ -663,7 +677,7 @@ def _trend_svg(history: list, width: int = 640, height: int = 190) -> str:
         f'stroke-width="2.5" stroke-linejoin="round"/>',
     )
     step = max(1, len(points) // 8)
-    for i, ((label, value), (x, y)) in enumerate(zip(points, coords)):
+    for i, ((label, value), (x, y)) in enumerate(zip(points, coords, strict=False)):
         parts.append(
             f'<circle cx="{x:.1f}" cy="{y:.1f}" r="4" fill="#34d399" '
             f'stroke="#0b1020" stroke-width="1.5"/>'
@@ -839,9 +853,7 @@ def _render_html(record: dict, history: list) -> str:
     chips.append(f"{len(record.get('questions', []))} 题")
     chips.append(f"档案 {record['id']}")
     meta_chips = "".join(f"<span>{_escape(c)}</span>" for c in chips if c)
-    footer = (
-        f"IntelliView v0.3 · QwenPaw 插件生成 · {record['id']} · {_now_str()}"
-    )
+    footer = f"IntelliView v{__version__} · {record['id']} · {_now_str()}"
     return _HTML_TEMPLATE.substitute(
         title_position=_escape(record.get("position", "面试报告")),
         headline=_escape(headline),
@@ -862,6 +874,19 @@ def _render_html(record: dict, history: list) -> str:
 
 
 class IntelliView:
+    def __init__(self) -> None:
+        # 同一进程内的 MCP / 插件宿主可能并发调用工具：写路径串行化，
+        # 避免 index / profile / error_cards 的读-改-写互相覆盖。
+        # 锁按事件循环懒创建：同一个引擎实例可被多个 asyncio.run() 复用。
+        self._locks: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+
+    def _write_lock(self) -> asyncio.Lock:
+        loop = asyncio.get_running_loop()
+        lock = self._locks.get(loop)
+        if lock is None:
+            lock = self._locks[loop] = asyncio.Lock()
+        return lock
+
     # -- 工具实现 -----------------------------------------------------------
 
     async def save_interview_session(
@@ -885,26 +910,27 @@ class IntelliView:
             "notes": str(arguments.get("notes") or "").strip(),
         }
         try:
-            await storage.awrite_json(f"{SESSIONS_DIR}/{sid}.json", record)
-            await storage.awrite_bytes(
-                f"{SESSIONS_DIR}/{sid}.md",
-                _render_session_md(record).encode("utf-8"),
-            )
-            index = await _load_index(storage)
-            index.append(_session_summary(record))
-            index.sort(key=lambda entry: entry.get("created_at", ""))
-            await storage.awrite_json(INDEX_FILE, index)
-            profile = await _load_json(storage, PROFILE_JSON, {}) or {}
-            profile = _merge_profile(profile, record, index)
-            profile["updated_at"] = _now_str()
-            await storage.awrite_json(PROFILE_JSON, profile)
-            await storage.awrite_bytes(
-                PROFILE_MD,
-                _render_profile_md(profile).encode("utf-8"),
-            )
-            cards = await _load_cards(storage)
-            cards, card_updates = _merge_error_cards(cards, record)
-            await _save_cards(storage, cards)
+            async with self._write_lock():
+                await storage.awrite_json(f"{SESSIONS_DIR}/{sid}.json", record)
+                await storage.awrite_bytes(
+                    f"{SESSIONS_DIR}/{sid}.md",
+                    _render_session_md(record).encode("utf-8"),
+                )
+                index = await _load_index(storage)
+                index.append(_session_summary(record))
+                index.sort(key=lambda entry: entry.get("created_at", ""))
+                await storage.awrite_json(INDEX_FILE, index)
+                profile = await _load_json(storage, PROFILE_JSON, {}) or {}
+                profile = _merge_profile(profile, record, index)
+                profile["updated_at"] = _now_str()
+                await storage.awrite_json(PROFILE_JSON, profile)
+                await storage.awrite_bytes(
+                    PROFILE_MD,
+                    _render_profile_md(profile).encode("utf-8"),
+                )
+                cards = await _load_cards(storage)
+                cards, card_updates = _merge_error_cards(cards, record)
+                await _save_cards(storage, cards)
         except Exception as error:  # pragma: no cover - 存储故障兜底
             context.logger.error(f"save_interview_session failed: {error}")
             return EngineResult(text=f"存档失败：{error}", is_error=True)
@@ -1022,24 +1048,25 @@ class IntelliView:
             "questions": questions,
         }
         try:
-            await storage.awrite_json(f"{BANKS_DIR}/{bank_id}.json", record)
-            banks = await _load_json(storage, BANK_INDEX_FILE, []) or []
-            banks = [
-                b for b in banks if isinstance(b, dict) and b.get("id") != bank_id
-            ]
-            banks.append(
-                {
-                    "id": bank_id,
-                    "created_at": record["created_at"],
-                    "position": record["position"],
-                    "question_count": len(questions),
-                },
-            )
-            await storage.awrite_json(BANK_INDEX_FILE, banks)
-            profile = await _load_json(storage, PROFILE_JSON, {}) or {}
-            profile["active_question_bank"] = bank_id
-            profile["updated_at"] = _now_str()
-            await storage.awrite_json(PROFILE_JSON, profile)
+            async with self._write_lock():
+                await storage.awrite_json(f"{BANKS_DIR}/{bank_id}.json", record)
+                banks = await _load_json(storage, BANK_INDEX_FILE, []) or []
+                banks = [
+                    b for b in banks if isinstance(b, dict) and b.get("id") != bank_id
+                ]
+                banks.append(
+                    {
+                        "id": bank_id,
+                        "created_at": record["created_at"],
+                        "position": record["position"],
+                        "question_count": len(questions),
+                    },
+                )
+                await storage.awrite_json(BANK_INDEX_FILE, banks)
+                profile = await _load_json(storage, PROFILE_JSON, {}) or {}
+                profile["active_question_bank"] = bank_id
+                profile["updated_at"] = _now_str()
+                await storage.awrite_json(PROFILE_JSON, profile)
         except Exception as error:  # pragma: no cover
             context.logger.error(f"build_question_bank failed: {error}")
             return EngineResult(text=f"题库存档失败：{error}", is_error=True)
@@ -1215,9 +1242,10 @@ class IntelliView:
             ],
         }
         try:
-            cards = await _load_cards(context.storage)
-            cards, updates = _merge_error_cards(cards, record)
-            await _save_cards(context.storage, cards)
+            async with self._write_lock():
+                cards = await _load_cards(context.storage)
+                cards, updates = _merge_error_cards(cards, record)
+                await _save_cards(context.storage, cards)
         except Exception as error:  # pragma: no cover
             context.logger.error(f"create_error_card failed: {error}")
             return EngineResult(text=f"错题卡写入失败：{error}", is_error=True)
@@ -1307,43 +1335,44 @@ class IntelliView:
         arguments: dict,
     ) -> EngineResult:
         card_id = str(arguments.get("card_id") or "").strip()
-        cards = await _load_cards(context.storage)
-        card = next((c for c in cards if c.get("id") == card_id), None)
-        if not card:
-            return EngineResult(text=
-                f"未找到错题卡 {card_id}", is_error=True,
-            )
         passed = bool(arguments.get("passed"))
-        card["last_reviewed"] = _now_str()
-        card["last_result"] = "passed" if passed else "failed"
-        rating = arguments.get("rating")
-        if rating is not None:
-            try:
-                card["last_rating"] = max(
-                    SCORE_MIN, min(SCORE_MAX, int(rating)),
-                )
-            except (TypeError, ValueError):
-                pass
-        if arguments.get("note"):
-            card["note"] = str(arguments["note"])
-        if passed:
-            streak = int(card.get("pass_streak", 0)) + 1
-            card["pass_streak"] = streak
-            if streak >= MASTER_STREAK:
-                card["status"] = "mastered"
-                card["interval_days"] = 0
-                card["due_date"] = ""
-            else:
-                interval = INTERVAL_LADDER[streak]
-                card["interval_days"] = interval
-                card["due_date"] = _add_days(interval)
-        else:
-            card["pass_streak"] = 0
-            card["fail_count"] = int(card.get("fail_count", 0)) + 1
-            card["interval_days"] = 1
-            card["due_date"] = _add_days(1)
         try:
-            await _save_cards(context.storage, cards)
+            async with self._write_lock():
+                cards = await _load_cards(context.storage)
+                card = next((c for c in cards if c.get("id") == card_id), None)
+                if not card:
+                    return EngineResult(text=
+                        f"未找到错题卡 {card_id}", is_error=True,
+                    )
+                card["last_reviewed"] = _now_str()
+                card["last_result"] = "passed" if passed else "failed"
+                rating = arguments.get("rating")
+                if rating is not None:
+                    try:
+                        card["last_rating"] = max(
+                            SCORE_MIN, min(SCORE_MAX, int(rating)),
+                        )
+                    except (TypeError, ValueError):
+                        pass
+                if arguments.get("note"):
+                    card["note"] = str(arguments["note"])
+                if passed:
+                    streak = int(card.get("pass_streak", 0)) + 1
+                    card["pass_streak"] = streak
+                    if streak >= MASTER_STREAK:
+                        card["status"] = "mastered"
+                        card["interval_days"] = 0
+                        card["due_date"] = ""
+                    else:
+                        interval = INTERVAL_LADDER[streak]
+                        card["interval_days"] = interval
+                        card["due_date"] = _add_days(interval)
+                else:
+                    card["pass_streak"] = 0
+                    card["fail_count"] = int(card.get("fail_count", 0)) + 1
+                    card["interval_days"] = 1
+                    card["due_date"] = _add_days(1)
+                await _save_cards(context.storage, cards)
         except Exception as error:  # pragma: no cover
             context.logger.error(f"update_error_card failed: {error}")
             return EngineResult(text=f"错题卡更新失败：{error}", is_error=True)
@@ -1760,37 +1789,55 @@ TOOL_DEFINITIONS = [
 
 
 class LocalStorage:
-    """与 QwenPaw PluginStorage 同接口的本地 JSON/字节存储。"""
+    """与 QwenPaw PluginStorage 同接口的本地 JSON/字节存储。
+
+    写入原子化（tmp + os.replace），读取遇到损坏的 JSON 时把文件挪为
+    ``<name>.corrupt-<时间戳>`` 备份再返回默认值——保证用户数据不会被
+    下一次写入静默覆盖，且事后可手工找回。
+    """
 
     def __init__(self, root: Any):
-        from pathlib import Path
-
         self._root = Path(root).resolve()
         self._root.mkdir(parents=True, exist_ok=True)
 
     def _path(self, name: str):
-        from pathlib import Path
-
         path = (self._root / name).resolve()
         if not path.is_relative_to(self._root):
             raise ValueError(f"storage path out of scope: {name}")
         return path
 
+    def _write_bytes_atomic(self, path: Path, data: bytes) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f"{path.name}.tmp")
+        tmp.write_bytes(data)
+        os.replace(tmp, path)
+
     async def aread_json(self, name: str, default: Any = None) -> Any:
         path = self._path(name)
         if not path.exists():
             return default
-        return json.loads(path.read_text(encoding="utf-8"))
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, UnicodeDecodeError) as error:
+            stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+            backup = path.with_name(f"{path.name}.corrupt-{stamp}")
+            os.replace(path, backup)
+            _LOG.warning(
+                "%s 无法解析（%s），已备份为 %s 并按空数据处理",
+                path.name, error, backup.name,
+            )
+            return default
 
     async def awrite_json(self, name: str, value: Any) -> None:
         path = self._path(name)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
+        self._write_bytes_atomic(
+            path,
+            json.dumps(value, ensure_ascii=False, indent=2).encode("utf-8"),
+        )
 
     async def awrite_bytes(self, name: str, data: bytes) -> None:
         path = self._path(name)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
+        self._write_bytes_atomic(path, data)
 
     async def aread_bytes(self, name: str) -> bytes:
         return self._path(name).read_bytes()
@@ -1803,8 +1850,8 @@ class LocalMedia:
         self._storage = storage
 
     async def awrite(self, name: str, data: bytes, *, mime_type: str = "application/octet-stream"):
-        from types import SimpleNamespace
         from pathlib import Path
+        from types import SimpleNamespace
 
         await self._storage.awrite_bytes(name, data)
         path = self._storage._path(name)

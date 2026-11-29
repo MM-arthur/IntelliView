@@ -5,7 +5,7 @@
 
 [English](./README.md) · [更新日志](./CHANGELOG.md) · [MIT License](./LICENSE)
 
-[![CI](https://github.com/MM-arthur/IntelliView/actions/workflows/question-packs.yml/badge.svg)](https://github.com/MM-arthur/IntelliView/actions/workflows/question-packs.yml)
+[![CI](https://github.com/MM-arthur/IntelliView/actions/workflows/ci.yml/badge.svg)](https://github.com/MM-arthur/IntelliView/actions/workflows/ci.yml)
 [![Question packs](https://img.shields.io/badge/question%20packs-13-green)](questions/README.md)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow)](LICENSE)
@@ -142,5 +142,6 @@ python cli.py bank validate questions  # 贡献者自检
 ## 🤝 贡献
 
 - **题库贡献**：在 [`questions/`](./questions/README.md) 加一个岗位包 —— Schema、校验器、PR checklist 都已就绪
+- **代码贡献**：`pip install ".[cli,mcp,dev]"` 后跑 `pytest`（30+ 个用例：引擎 / 存储 / CLI / MCP 端到端）与 `ruff check .`；CI 在 Python 3.10 / 3.12 + Windows 上跑同一套
 - good first issues 即将标注
 - 引擎与适配器边界清晰，欢迎新的运行时适配器（Telegram / 微信 / Slack…）

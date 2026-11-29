@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: py${{ matrix.python-version }} · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.12"]
+        os: [ubuntu-latest]
+        include:
+          # 中文 Windows 是主要用户环境：GBK 控制台 + emoji 输出必须不崩
+          - python-version: "3.12"
+            os: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install package + dev tools
+        run: |
+          python -m pip install --upgrade pip
+          pip install ".[cli,mcp,dev]"
+      - name: Lint (ruff)
+        if: matrix.python-version == '3.12' && matrix.os == 'ubuntu-latest'
+        run: ruff check cli.py mcp_server.py intelliview-plugin tests
+      - name: Test (pytest)
+        env:
+          # 不预设 UTF-8，顺便验证 CLI 在 GBK 管道下的编码兜底
+          PYTHONIOENCODING: ""
+        run: pytest
+      - name: Validate question packs
+        run: python cli.py bank validate questions
+      - name: Smoke test installed entrypoint
+        shell: bash
+        run: |
+          intelliview --version
+          intelliview demo --data-dir "$RUNNER_TEMP/iv-smoke"
+          intelliview cards --data-dir "$RUNNER_TEMP/iv-smoke"
+          intelliview history --data-dir "$RUNNER_TEMP/iv-smoke"
+          intelliview bank list --data-dir "$RUNNER_TEMP/iv-smoke"
+
+  plugin-adapter:
+    # QwenPaw 是第三方宿主 SDK：装得上就跑插件适配器测试，装不上不算本仓库的错
+    name: QwenPaw adapter
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install host SDK
+        run: |
+          python -m pip install --upgrade pip
+          pip install qwenpaw jsonschema pytest pytest-asyncio
+      - name: Test plugin adapter
+        run: pytest tests/test_plugin.py

@@ -14,9 +14,8 @@ from .intelliview_core import (
     LocalContext,
     LocalMedia,
     LocalStorage,
+    __version__,
 )
-
-__version__ = "0.6.0"
 
 __all__ = [
     "DIMENSIONS",

@@ -35,7 +35,8 @@ _CTX: LocalContext | None = None
 
 
 def _ctx() -> LocalContext:
-    assert _CTX is not None, "server not initialized"
+    if _CTX is None:  # 不能用 assert：python -O 会把它剥掉
+        raise RuntimeError("MCP server not initialized: call main() first")
     return _CTX
 
 

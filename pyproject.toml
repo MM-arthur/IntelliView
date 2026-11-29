@@ -4,7 +4,9 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "intelliview"
-version = "0.6.0"
+# 版本唯一来源是 intelliview-plugin/intelliview_core.py 的 __version__；
+# tests/test_packaging.py 会校验这里、__init__.py、plugin.json 三处一致。
+version = "0.8.1"
 description = "AI interview coach that remembers your mistakes: error cards, spaced repetition, HTML report cards."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -25,6 +27,7 @@ classifiers = [
 cli = ["openai>=1.40"]
 mcp = ["mcp>=1.2"]
 all = ["intelliview[cli,mcp]"]
+dev = ["pytest>=7", "pytest-asyncio>=0.23", "ruff>=0.4"]
 
 [project.scripts]
 intelliview = "cli:main"
@@ -42,5 +45,26 @@ py-modules = ["cli", "mcp_server"]
 package-dir = { intelliview = "intelliview-plugin", intelliview_questions = "questions" }
 
 [tool.setuptools.package-data]
-intelliview = ["plugin.json", "skills/**/*", "skills/**/**/*"]
+intelliview = ["plugin.json", "py.typed", "skills/**/*"]
 intelliview_questions = ["*.json", "*.md"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+extend-exclude = ["build", ".trae"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = [
+    "E501",  # 行宽：中文注释/字符串较多，不强制
+    "UP009", # 保留 utf-8 编码声明，方便 Windows 上的老编辑器
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["intelliview", "intelliview_core"]
