@@ -23,8 +23,11 @@
 
 - README 快速开始明确 `pip install ".[cli]"`（`demo` 仍然免 key），MCP 示例改用
   `intelliview-mcp`
-- CI 矩阵扩展到 Linux / macOS / Windows 与 Python 3.10 / 3.12 / 3.13 / 3.14，并输出
-  pytest coverage
+- **报告卡视觉重做**：从深色仪表盘改为暖色纸张 + 衬线标题 + 成绩印章的
+  editorial scorecard；重新设计雷达、维度条、亮点/弱点、趋势线、逐题明细与
+  教练建议，保持自包含 HTML、响应式与打印友好
+- CI 简化为 Ubuntu + Python 3.12 的最小可靠流水线（ruff → pytest → 题包校验 →
+  入口冒烟），不再在发布前维护多平台矩阵；Windows 编码兜底仍由本地测试覆盖
 - 贡献指南补充题包、运行时适配器、测试与安全边界
 
 ### Fixed

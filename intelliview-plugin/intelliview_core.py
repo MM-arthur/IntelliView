@@ -583,9 +583,44 @@ def _render_save_result(
 # ---------------------------------------------------------------------------
 
 
-def _radar_svg(scores: dict, size: int = 320) -> str:
-    cx = cy = size / 2
-    radius = size * 0.36
+def _grade_for(avg: float) -> str:
+    if avg >= 8.5:
+        return "A"
+    if avg >= 7.0:
+        return "B"
+    if avg >= 5.5:
+        return "C"
+    return "D"
+
+
+def _verdict_for(avg: float) -> str:
+    if avg >= 8.5:
+        return "表现强劲"
+    if avg >= 7.0:
+        return "稳中有进"
+    if avg >= 5.5:
+        return "基础尚可"
+    return "需要补强"
+
+
+def _trend_delta(history: list) -> float | None:
+    values = [
+        float(entry.get("avg", 0))
+        for entry in history
+        if entry.get("avg") is not None
+    ]
+    if len(values) < 2:
+        return None
+    return round(values[-1] - values[0], 1)
+
+
+def _radar_svg(scores: dict, size: int = 360) -> str:
+    pad_x = 30
+    view_w = size + pad_x * 2
+    view_h = size + 18
+    cx = pad_x + size / 2
+    cy = size / 2
+    radius = size * 0.34
     n = len(DIMENSIONS)
 
     def pt(i: int, r: float) -> tuple:
@@ -599,11 +634,12 @@ def _radar_svg(scores: dict, size: int = 320) -> str:
             for x, y in (pt(i, radius * k / 10) for i in range(n))
         )
         rings.append(
-            f'<polygon points="{pts}" fill="none" stroke="#243050" stroke-width="1"/>',
+            f'<polygon points="{pts}" fill="none" stroke="#d8d0c0" '
+            f'stroke-width="1"/>',
         )
     axes = "".join(
         f'<line x1="{cx:.1f}" y1="{cy:.1f}" x2="{pt(i, radius)[0]:.1f}" '
-        f'y2="{pt(i, radius)[1]:.1f}" stroke="#243050" stroke-width="1"/>'
+        f'y2="{pt(i, radius)[1]:.1f}" stroke="#cfc6b5" stroke-width="1"/>'
         for i in range(n)
     )
     data = [
@@ -612,13 +648,13 @@ def _radar_svg(scores: dict, size: int = 320) -> str:
     ]
     poly = " ".join(f"{x:.1f},{y:.1f}" for x, y in data)
     dots = "".join(
-        f'<circle cx="{x:.1f}" cy="{y:.1f}" r="3.5" fill="#818cf8" '
-        f'stroke="#0b1020" stroke-width="1.5"/>'
+        f'<circle cx="{x:.1f}" cy="{y:.1f}" r="3.5" fill="#c8452d" '
+        f'stroke="#fffdf7" stroke-width="2"/>'
         for x, y in data
     )
     labels = []
     for i, dim in enumerate(DIMENSIONS):
-        lx, ly = pt(i, radius + 26)
+        lx, ly = pt(i, radius + 28)
         anchor = "middle"
         if lx > cx + 5:
             anchor = "start"
@@ -626,32 +662,32 @@ def _radar_svg(scores: dict, size: int = 320) -> str:
             anchor = "end"
         value = int(scores.get(dim, 0))
         labels.append(
-            f'<text x="{lx:.1f}" y="{ly:.1f}" fill="#c7cdf0" font-size="13" '
+            f'<text x="{lx:.1f}" y="{ly:.1f}" fill="#17161a" font-size="12" '
             f'text-anchor="{anchor}" dominant-baseline="middle">'
-            f'{_escape(dim)} <tspan fill="#818cf8" font-weight="700">{value}</tspan>'
+            f'{_escape(dim)} <tspan fill="#c8452d" font-weight="700">{value}</tspan>'
             f"</text>",
         )
     return (
-        f'<svg viewBox="0 0 {size} {size + 14}" width="{size}" '
-        f'height="{size + 14}" role="img" aria-label="能力雷达图">'
+        f'<svg viewBox="0 0 {view_w} {view_h}" width="{view_w}" '
+        f'height="{view_h}" role="img" aria-label="能力雷达图">'
         + "".join(rings)
         + axes
-        + f'<polygon points="{poly}" fill="rgba(99,102,241,0.30)" '
-        f'stroke="#6366f1" stroke-width="2.5" stroke-linejoin="round"/>'
+        + f'<polygon points="{poly}" fill="rgba(31,58,95,0.12)" '
+        f'stroke="#1f3a5f" stroke-width="2" stroke-linejoin="round"/>'
         + dots
         + "".join(labels)
         + "</svg>"
     )
 
 
-def _trend_svg(history: list, width: int = 640, height: int = 190) -> str:
+def _trend_svg(history: list, width: int = 760, height: int = 230) -> str:
     points = [
         (entry.get("created_at", ""), float(entry.get("avg", 0)))
         for entry in history
     ]
     if len(points) < 2:
-        return '<p class="trend-empty">再完成 1 次面试后，这里会显示你的进步曲线。</p>'
-    pad_l, pad_r, pad_t, pad_b = 48, 48, 28, 34
+        return '<p class="trend-empty">再完成 1 次面试后，这里会显示你的历史进步曲线。</p>'
+    pad_l, pad_r, pad_t, pad_b = 44, 28, 26, 36
     values = [v for _, v in points]
     lo, hi = min(values), max(values)
     if hi - lo < 1.5:
@@ -669,31 +705,31 @@ def _trend_svg(history: list, width: int = 640, height: int = 190) -> str:
 
     parts = [
         f'<svg viewBox="0 0 {width} {height}" width="100%" role="img" '
-        f'aria-label="历史趋势线">',
+        f'aria-label="历史进步曲线">',
     ]
     for k in range(5):
         value = lo + (hi - lo) * k / 4
         y = pad_t + plot_h * (1 - k / 4)
         parts.append(
             f'<line x1="{pad_l}" y1="{y:.1f}" x2="{width - pad_r}" y2="{y:.1f}" '
-            f'stroke="#1d2440" stroke-width="1"/>'
-            f'<text x="{pad_l - 8}" y="{y + 4:.1f}" fill="#8b93b0" font-size="11" '
+            f'stroke="#d8d0c0" stroke-width="1" stroke-dasharray="2 5"/>'
+            f'<text x="{pad_l - 8}" y="{y + 4:.1f}" fill="#6f6a60" font-size="11" '
             f'text-anchor="end">{value:.1f}</text>',
         )
     coords = [xy(i, v) for i, (_, v) in enumerate(points)]
     line = " ".join(f"{x:.1f},{y:.1f}" for x, y in coords)
     parts.append(
         f'<polygon points="{pad_l},{pad_t + plot_h:.1f} {line} '
-        f'{pad_l + plot_w:.1f},{pad_t + plot_h:.1f}" fill="rgba(52,211,153,0.10)"/>'
-        f'<polyline points="{line}" fill="none" stroke="#34d399" '
-        f'stroke-width="2.5" stroke-linejoin="round"/>',
+        f'{pad_l + plot_w:.1f},{pad_t + plot_h:.1f}" fill="rgba(31,58,95,0.07)"/>'
+        f'<polyline points="{line}" fill="none" stroke="#1f3a5f" '
+        f'stroke-width="2.2" stroke-linejoin="round"/>',
     )
     step = max(1, len(points) // 8)
     for i, ((label, value), (x, y)) in enumerate(zip(points, coords, strict=False)):
         parts.append(
-            f'<circle cx="{x:.1f}" cy="{y:.1f}" r="4" fill="#34d399" '
-            f'stroke="#0b1020" stroke-width="1.5"/>'
-            f'<text x="{x:.1f}" y="{y - 10:.1f}" fill="#a7f3d0" font-size="12" '
+            f'<circle cx="{x:.1f}" cy="{y:.1f}" r="4" fill="#c8452d" '
+            f'stroke="#fffdf7" stroke-width="2"/>'
+            f'<text x="{x:.1f}" y="{y - 10:.1f}" fill="#17161a" font-size="12" '
             f'font-weight="600" text-anchor="middle">{value:.1f}</text>',
         )
         if i % step == 0 or i == len(points) - 1:
@@ -702,7 +738,7 @@ def _trend_svg(history: list, width: int = 640, height: int = 190) -> str:
                 "end" if i == len(points) - 1 else "middle"
             )
             parts.append(
-                f'<text x="{x:.1f}" y="{height - 10}" fill="#8b93b0" font-size="11" '
+                f'<text x="{x:.1f}" y="{height - 10}" fill="#6f6a60" font-size="11" '
                 f'text-anchor="{anchor}">{_escape(short)}</text>',
             )
     parts.append("</svg>")
@@ -713,12 +749,13 @@ def _dim_cards_html(scores: dict) -> str:
     cards = []
     for dim in DIMENSIONS:
         value = float(scores.get(dim, 0))
-        color = "#f87171" if value < 5 else ("#fbbf24" if value < 7 else "#34d399")
+        tone = "low" if value < 6 else ("mid" if value < 7.5 else "high")
         cards.append(
-            f'<div class="dim"><div class="dim-head"><span>{_escape(dim)}</span>'
-            f'<b style="color:{color}">{value:g}</b></div>'
-            f'<div class="bar"><i style="width:{value * 10:.0f}%;'
-            f'background:{color}"></i></div></div>',
+            f'<div class="dim"><div class="dim-head">'
+            f'<span class="dim-name">{_escape(dim)}</span>'
+            f'<span class="dim-value">{value:g}</span></div>'
+            f'<div class="bar"><i class="{tone}" style="width:{value * 10:.0f}%"></i>'
+            f"</div></div>",
         )
     return "\n".join(cards)
 
@@ -737,18 +774,10 @@ def _questions_html(questions: list) -> str:
     blocks = []
     for i, question in enumerate(questions, 1):
         rating = question.get("rating")
-        rating_html = (
-            f'<span class="meta">· {rating}/10</span>'
-            if rating is not None
-            else ""
-        )
-        category = (
-            f'<span class="meta">· {_escape(question["category"])}</span>'
-            if question.get("category")
-            else ""
-        )
+        rating_text = f"{rating}/10" if rating is not None else "未评分"
+        category = question.get("category") or "未分类"
         summary = (
-            f"<p>{_escape(question['answer_summary'])}</p>"
+            f'<p>{_escape(question["answer_summary"])}</p>'
             if question.get("answer_summary")
             else ""
         )
@@ -761,8 +790,11 @@ def _questions_html(questions: list) -> str:
             else ""
         )
         blocks.append(
-            f"<details><summary>Q{i}. {_escape(question.get('question', ''))}"
-            f"{category}{rating_html}</summary>{summary}{follow_html}</details>",
+            f'<details class="q"><summary>'
+            f'<span class="q-num">Q{i:02d}</span>'
+            f'<span class="q-title">{_escape(question.get("question", ""))}</span>'
+            f'<span class="q-meta">{_escape(category)} · {_escape(rating_text)}</span>'
+            f"</summary><div class=\"q-body\">{summary}{follow_html}</div></details>",
         )
     return "\n".join(blocks)
 
@@ -774,76 +806,214 @@ _HTML_TEMPLATE = _string.Template("""<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>IntelliView 面试报告 · $title_position</title>
 <style>
-:root{--bg:#0b1020;--card:#141a30;--card2:#101631;--line:#243050;--text:#e8ecf8;--muted:#8b93b0;--accent:#6366f1}
+:root{
+  --paper:#f4f0e6;
+  --sheet:#fffdf7;
+  --ink:#17161a;
+  --muted:#6f6a60;
+  --line:#d8d0c0;
+  --line-soft:#e8e1d4;
+  --accent:#c8452d;
+  --blue:#1f3a5f;
+  --green:#2f6b4f;
+}
 *{box-sizing:border-box;margin:0;padding:0}
-body{background:radial-gradient(1100px 520px at 18% -8%,#1a2347 0%,var(--bg) 58%);color:var(--text);font-family:"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;line-height:1.65;padding:36px 16px}
-.wrap{max-width:900px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
-h1{font-size:24px;letter-spacing:.5px}
-.sub{color:var(--muted);margin-top:4px;font-size:14px}
-.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
-.chips span{padding:3px 12px;border-radius:999px;border:1px solid var(--line);background:var(--card2);font-size:12.5px;color:#c7cdf0}
-.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px 22px}
-.card h2{font-size:15px;color:#aab2d5;font-weight:600;margin-bottom:14px;letter-spacing:1px}
-.grid{display:grid;grid-template-columns:340px 1fr;gap:18px;align-items:stretch}
-@media(max-width:740px){.grid{grid-template-columns:1fr}}
-.radar{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px}
-.ring{width:118px;height:118px;border-radius:50%;display:flex;align-items:center;justify-content:center}
-.ring-in{width:90px;height:90px;border-radius:50%;background:var(--card);display:flex;flex-direction:column;align-items:center;justify-content:center}
-.ring-in b{font-size:26px}
-.ring-in i{font-style:normal;font-size:11px;color:var(--muted)}
-.dims{display:flex;flex-direction:column;gap:13px;justify-content:center}
-.dim-head{display:flex;justify-content:space-between;font-size:13.5px;margin-bottom:5px}
-.bar{height:8px;border-radius:4px;background:#1d2440;overflow:hidden}
-.bar i{display:block;height:100%;border-radius:4px}
+html{background:var(--paper)}
+body{
+  background:
+    radial-gradient(circle at 12% 8%,rgba(200,69,45,.08),transparent 28rem),
+    radial-gradient(circle at 88% 0%,rgba(31,58,95,.06),transparent 26rem),
+    var(--paper);
+  color:var(--ink);
+  font-family:"Inter","Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  line-height:1.6;
+  padding:32px 16px 48px;
+  -webkit-font-smoothing:antialiased;
+}
+.sheet{
+  max-width:980px;
+  margin:0 auto;
+  background:var(--sheet);
+  border:1px solid var(--line);
+  box-shadow:0 24px 60px rgba(23,22,26,.12);
+}
+.masthead{padding:22px 34px 26px;border-bottom:1px solid var(--ink)}
+.masthead-top{
+  display:flex;align-items:center;gap:14px;
+  border-bottom:1px solid var(--line);padding-bottom:12px;
+  font-family:"SFMono-Regular",Consolas,monospace;
+  font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);
+}
+.brand{color:var(--ink);font-weight:700}
+.doc-type{margin-left:auto}
+.doc-no{color:var(--accent)}
+.hero{display:grid;grid-template-columns:1fr auto;gap:28px;align-items:end;padding-top:22px}
+.eyebrow{
+  font-family:"SFMono-Regular",Consolas,monospace;
+  font-size:10px;letter-spacing:.18em;text-transform:uppercase;
+  color:var(--accent);margin-bottom:8px;
+}
+.hero h1{
+  font-family:"Iowan Old Style","Palatino Linotype","Book Antiqua",Georgia,"Songti SC",serif;
+  font-size:clamp(32px,5vw,54px);line-height:1.02;letter-spacing:-.03em;font-weight:600;
+}
+.hero-meta{
+  margin-top:12px;font-size:12px;color:var(--muted);
+  font-family:"SFMono-Regular",Consolas,monospace;letter-spacing:.04em;
+}
+.score-block{text-align:right;min-width:190px}
+.score-label{
+  font-family:"SFMono-Regular",Consolas,monospace;
+  font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted);
+}
+.score{
+  font-family:"Iowan Old Style","Palatino Linotype","Book Antiqua",Georgia,"Songti SC",serif;
+  font-size:82px;line-height:.9;letter-spacing:-.05em;
+}
+.score span{font-family:"Inter","Segoe UI",sans-serif;font-size:16px;color:var(--muted);letter-spacing:0;margin-left:4px}
+.grade{
+  width:64px;height:64px;border:2px solid var(--accent);border-radius:50%;
+  display:grid;place-items:center;color:var(--accent);
+  font-family:"Iowan Old Style","Palatino Linotype",Georgia,serif;
+  font-size:30px;font-weight:700;margin:8px 0 0 auto;transform:rotate(-8deg);
+  box-shadow:inset 0 0 0 3px var(--sheet),inset 0 0 0 4px var(--accent);
+}
+.verdict-row{display:flex;align-items:baseline;gap:12px;margin-top:20px;padding-top:14px;border-top:1px dotted var(--line)}
+.verdict{font-family:"Iowan Old Style","Palatino Linotype",Georgia,"Songti SC",serif;font-size:22px}
+.verdict-note{font-size:12px;color:var(--muted)}
+.section{padding:24px 34px;border-bottom:1px solid var(--line)}
+.section-head{display:flex;align-items:baseline;gap:12px;margin-bottom:18px}
+.section-head .num{font-family:"SFMono-Regular",Consolas,monospace;font-size:10px;letter-spacing:.12em;color:var(--accent)}
+.section-head h2{font-size:14px;letter-spacing:.14em;text-transform:uppercase;font-weight:700}
+.section-head .section-note{margin-left:auto;font-family:"SFMono-Regular",Consolas,monospace;font-size:9px;letter-spacing:.18em;color:var(--muted)}
+.score-grid{display:grid;grid-template-columns:1.05fr 1fr;gap:26px;align-items:center}
+.radar-wrap{display:flex;justify-content:center}
+svg text{font-family:"Georgia","Songti SC",serif}
+.dims{display:flex;flex-direction:column;gap:14px}
+.dim-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:5px}
+.dim-name{font-size:12.5px;letter-spacing:.04em}
+.dim-value{font-family:"Iowan Old Style","Palatino Linotype",Georgia,serif;font-size:19px;line-height:1}
+.bar{height:5px;background:var(--line-soft);position:relative;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--blue)}
+.bar i.low{background:var(--accent)}
+.split{display:grid;grid-template-columns:1fr 1fr}
+.split .half{padding:24px 34px}
+.split .half + .half{border-left:1px solid var(--line)}
 .tag-row{display:flex;flex-wrap:wrap;gap:8px}
-.chip{padding:5px 14px;border-radius:999px;border:1px solid var(--line);background:var(--card2);font-size:13px}
-.chip.bad{border-color:rgba(248,113,113,.45);color:#fca5a5}
-.chip.good{border-color:rgba(52,211,153,.45);color:#6ee7b7}
-.muted{color:var(--muted);font-size:13px}
-details{border:1px solid var(--line);border-radius:12px;padding:12px 16px;margin-top:10px;background:var(--card2)}
-summary{cursor:pointer;font-weight:600;font-size:14px}
-summary .meta{color:var(--muted);font-weight:400;font-size:12.5px;margin-left:8px}
-details p{margin-top:8px;font-size:13.5px;color:#cdd4ee}
-details ul{margin:6px 0 0 18px;font-size:13px;color:#aeb6d8}
-.advice{white-space:pre-wrap;font-size:14px;color:#dfe5fb}
-.trend-empty{color:var(--muted);font-size:13px}
-footer{text-align:center;color:var(--muted);font-size:12px;padding:10px 0 18px}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid var(--line);font-size:12px;line-height:1.3;background:transparent}
+.chip::before{content:"";width:5px;height:5px;background:currentColor;display:inline-block}
+.chip.good{color:var(--green);border-color:rgba(47,107,79,.35)}
+.chip.bad{color:var(--accent);border-color:rgba(200,69,45,.35)}
+.muted{color:var(--muted);font-size:12px}
+.trend-empty{color:var(--muted);font-size:12px;padding:28px 0}
+.q{border-top:1px dotted var(--line)}
+.q summary{
+  list-style:none;cursor:pointer;display:grid;
+  grid-template-columns:34px 1fr auto 16px;gap:10px;align-items:baseline;padding:12px 0;
+}
+.q summary::-webkit-details-marker{display:none}
+.q summary::after{content:"+";font-family:Georgia,serif;font-size:16px;color:var(--accent);grid-column:4}
+.q[open] summary::after{content:"−"}
+.q-num{font-family:"SFMono-Regular",Consolas,monospace;font-size:10px;color:var(--accent);letter-spacing:.08em}
+.q-title{font-size:13.5px;font-weight:600}
+.q-meta{font-family:"SFMono-Regular",Consolas,monospace;font-size:10px;color:var(--muted);white-space:nowrap}
+.q-body{padding:0 0 14px 44px}
+.q-body p{font-size:13px;color:#3d3a34}
+.q-body ul{margin:6px 0 0 18px;font-size:12.5px;color:var(--muted)}
+.advice-block{background:#f7f2e7;border-left:4px solid var(--accent)}
+.advice{white-space:pre-wrap;font-family:"Iowan Old Style","Palatino Linotype",Georgia,"Songti SC",serif;font-size:16px;line-height:1.7}
+footer{
+  display:flex;flex-wrap:wrap;gap:14px;padding:14px 34px;
+  font-family:"SFMono-Regular",Consolas,monospace;
+  font-size:9px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);
+}
+footer .local{margin-left:auto;color:var(--accent)}
+@media(max-width:760px){
+  body{padding:12px 8px 24px}
+  .masthead,.section,.split .half{padding-left:18px;padding-right:18px}
+  .hero{grid-template-columns:1fr;gap:16px}
+  .score-block{text-align:left;display:flex;align-items:end;gap:16px}
+  .grade{margin:0}
+  .score-grid,.split{grid-template-columns:1fr}
+  .split .half + .half{border-left:0;border-top:1px solid var(--line)}
+  .radar-wrap{overflow-x:auto}
+}
+@media print{
+  @page{size:A4;margin:12mm}
+  body{background:#fff;padding:0}
+  .sheet{box-shadow:none;border:0;max-width:none}
+  .section,.masthead,.split .half{break-inside:avoid}
+  .q{break-inside:avoid}
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
 </style>
 </head>
 <body>
-<div class="wrap">
-  <div class="card">
-    <h1>🎯 IntelliView 面试报告卡</h1>
-    <div class="sub">$headline</div>
-    <div class="chips">$meta_chips</div>
-  </div>
-  <div class="card">
-    <h2>能力雷达 · 能力卡片</h2>
-    <div class="grid">
-      <div class="radar">$radar<div class="ring" style="background:conic-gradient(var(--accent) $ring_pct%,#1d2440 0)"><div class="ring-in"><b>$ring_avg</b><i>综合均分</i></div></div></div>
+<div class="sheet">
+  <header class="masthead">
+    <div class="masthead-top">
+      <span class="brand">INTELLIVIEW</span>
+      <span class="doc-type">面试评估报告 / INTERVIEW REPORT</span>
+      <span class="doc-no">NO. $doc_no</span>
+    </div>
+    <div class="hero">
+      <div>
+        <div class="eyebrow">$hero_type · $hero_date</div>
+        <h1>$hero_position</h1>
+        <div class="hero-meta">$hero_meta</div>
+      </div>
+      <div class="score-block">
+        <div class="score-label">OVERALL</div>
+        <div class="score">$score<span>/10</span></div>
+        <div class="grade">$grade</div>
+      </div>
+    </div>
+    <div class="verdict-row">
+      <span class="verdict">$verdict</span>
+      <span class="verdict-note">$verdict_note</span>
+    </div>
+  </header>
+
+  <section class="section">
+    <div class="section-head"><span class="num">01</span><h2>能力雷达</h2><span class="section-note">CAPABILITY MAP</span></div>
+    <div class="score-grid">
+      <div class="radar-wrap">$radar</div>
       <div class="dims">$dim_cards</div>
     </div>
-  </div>
-  <div class="card">
-    <h2>亮点与弱点</h2>
-    <p class="muted" style="margin-bottom:8px">亮点</p>
-    <div class="tag-row">$strength_chips</div>
-    <p class="muted" style="margin:14px 0 8px">待攻克弱点</p>
-    <div class="tag-row">$weak_chips</div>
-  </div>
-  <div class="card">
-    <h2>历史进步曲线</h2>
+  </section>
+
+  <section class="split">
+    <div class="half">
+      <div class="section-head"><span class="num">02</span><h2>亮点</h2><span class="section-note">KEEP</span></div>
+      <div class="tag-row">$strength_chips</div>
+    </div>
+    <div class="half">
+      <div class="section-head"><span class="num">03</span><h2>待攻克</h2><span class="section-note">FIX</span></div>
+      <div class="tag-row">$weak_chips</div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="section-head"><span class="num">04</span><h2>历史进步曲线</h2><span class="section-note">PROGRESS</span></div>
     $trend
-  </div>
-  <div class="card">
-    <h2>逐题明细</h2>
+  </section>
+
+  <section class="section">
+    <div class="section-head"><span class="num">05</span><h2>逐题明细</h2><span class="section-note">TRANSCRIPT</span></div>
     $questions
-  </div>
-  <div class="card">
-    <h2>整体建议</h2>
+  </section>
+
+  <section class="section advice-block">
+    <div class="section-head"><span class="num">06</span><h2>教练建议</h2><span class="section-note">COACH'S NOTE</span></div>
     <div class="advice">$advice</div>
-  </div>
-  <footer>$footer</footer>
+  </section>
+
+  <footer>
+    <span>IntelliView v$version</span>
+    <span>$session_id</span>
+    <span>$generated_at</span>
+    <span class="local">LOCAL-FIRST · NO CLOUD</span>
+  </footer>
 </div>
 </body>
 </html>
@@ -854,35 +1024,51 @@ def _render_html(record: dict, history: list) -> str:
     scores = record.get("scores", {})
     avg = _avg(scores)
     interview_type = record.get("interview_type", "mock")
-    headline = (
-        f"{record.get('position', '未指定岗位')} · {_type_label(interview_type)} · "
-        f"{record.get('created_at', '')}"
-    )
-    chips = [record.get("created_at", ""), record.get("position", "")]
-    if record.get("company"):
-        chips.append(record["company"])
-    chips.append(_type_label(interview_type))
-    chips.append(f"{len(record.get('questions', []))} 题")
-    chips.append(f"档案 {record['id']}")
-    meta_chips = "".join(f"<span>{_escape(c)}</span>" for c in chips if c)
-    footer = f"IntelliView v{__version__} · {record['id']} · {_now_str()}"
+    type_label = _type_label(interview_type)
+    created_at = str(record.get("created_at", ""))
+    date_part = created_at[:10] if len(created_at) >= 10 else created_at
+    company = str(record.get("company") or "").strip()
+    session_id = str(record.get("id") or "")
+    question_count = len(record.get("questions") or [])
+    meta_bits = []
+    if company:
+        meta_bits.append(company)
+    meta_bits.append(f"{question_count} 题")
+    meta_bits.append(f"档案 {session_id}" if session_id else "未归档")
+    hero_meta = " · ".join(meta_bits)
+
+    delta = _trend_delta(history)
+    if delta is None:
+        verdict_note = "完成下一次面试后，这里会显示较首场的变化。"
+    elif delta > 0.05:
+        verdict_note = f"较首场 ↑ {delta:.1f} 分"
+    elif delta < -0.05:
+        verdict_note = f"较首场 ↓ {abs(delta):.1f} 分"
+    else:
+        verdict_note = "与首场基本持平"
+
     return _HTML_TEMPLATE.substitute(
         title_position=_escape(record.get("position", "面试报告")),
-        headline=_escape(headline),
-        meta_chips=meta_chips,
+        doc_no=_escape(session_id or "—"),
+        hero_type=_escape(type_label),
+        hero_date=_escape(date_part),
+        hero_position=_escape(record.get("position", "未指定岗位")),
+        hero_meta=_escape(hero_meta),
+        score=f"{avg:g}",
+        grade=_grade_for(avg),
+        verdict=_verdict_for(avg),
+        verdict_note=_escape(verdict_note),
         radar=_radar_svg(scores),
-        ring_pct=f"{avg * 10:.0f}",
-        ring_avg=f"{avg:g}",
         dim_cards=_dim_cards_html(scores),
         strength_chips=_chips_html(record.get("strengths") or [], "good"),
         weak_chips=_chips_html(record.get("weaknesses") or [], "bad"),
         trend=_trend_svg(history),
         questions=_questions_html(record.get("questions") or []),
         advice=_escape(str(record.get("advice") or "") or "（未记录）"),
-        footer=_escape(footer),
+        version=__version__,
+        session_id=_escape(session_id),
+        generated_at=_escape(_now_str()),
     )
-
-
 
 
 class IntelliView:
