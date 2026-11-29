@@ -15,12 +15,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.12"]
+        python-version: ["3.10", "3.12", "3.13", "3.14"]
         os: [ubuntu-latest]
         include:
           # 中文 Windows 是主要用户环境：GBK 控制台 + emoji 输出必须不崩
           - python-version: "3.12"
             os: windows-latest
+          - python-version: "3.12"
+            os: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -33,17 +35,18 @@ jobs:
       - name: Lint (ruff)
         if: matrix.python-version == '3.12' && matrix.os == 'ubuntu-latest'
         run: ruff check cli.py mcp_server.py intelliview-plugin tests
-      - name: Test (pytest)
+      - name: Test (pytest + coverage)
         env:
           # 不预设 UTF-8，顺便验证 CLI 在 GBK 管道下的编码兜底
           PYTHONIOENCODING: ""
-        run: pytest
+        run: pytest --cov=intelliview --cov=cli --cov-report=term-missing
       - name: Validate question packs
         run: python cli.py bank validate questions
-      - name: Smoke test installed entrypoint
+      - name: Smoke test installed entrypoints
         shell: bash
         run: |
           intelliview --version
+          intelliview-mcp --help
           intelliview demo --data-dir "$RUNNER_TEMP/iv-smoke"
           intelliview cards --data-dir "$RUNNER_TEMP/iv-smoke"
           intelliview history --data-dir "$RUNNER_TEMP/iv-smoke"

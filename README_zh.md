@@ -40,8 +40,9 @@ intelliview demo        # 写入演示面试档案 + 错题卡 + 渲染 HTML 报
 ### 方式 A：MCP（任何 MCP 客户端）
 
 ```powershell
-pip install mcp
 git clone https://github.com/MM-arthur/IntelliView.git
+cd IntelliView
+pip install ".[mcp]"
 ```
 
 在 Claude Desktop / Cursor / Codex 的 MCP 配置中加入：
@@ -50,8 +51,8 @@ git clone https://github.com/MM-arthur/IntelliView.git
 {
   "mcpServers": {
     "intelliview": {
-      "command": "python",
-      "args": ["<你的仓库路径>/mcp_server.py", "--data-dir", "C:/intelliview-data"]
+      "command": "intelliview-mcp",
+      "args": ["--data-dir", "C:/intelliview-data"]
     }
   }
 }
@@ -65,7 +66,7 @@ git clone https://github.com/MM-arthur/IntelliView.git
 ```powershell
 git clone https://github.com/MM-arthur/IntelliView.git
 cd IntelliView
-pip install .            # 或：pip install ".[cli]"
+pip install ".[cli]"     # LLM 命令需要 OpenAI SDK；demo 仍然免 key
 set INTELLIVIEW_API_KEY=sk-...
 intelliview              # 自由聊天（默认命令）
 intelliview interview    # 一场完整模拟面试
@@ -152,6 +153,13 @@ python cli.py bank validate questions  # 贡献者自检
 ## 🤝 贡献
 
 - **题库贡献**：在 [`questions/`](./questions/README.md) 加一个岗位包 —— Schema、校验器、PR checklist 都已就绪
-- **代码贡献**：`pip install ".[cli,mcp,dev]"` 后跑 `pytest`（30+ 个用例：引擎 / 存储 / CLI / MCP 端到端）与 `ruff check .`；CI 在 Python 3.10 / 3.12 + Windows 上跑同一套
-- good first issues 即将标注
+- **代码贡献**：`pip install -e ".[cli,mcp,dev]"` 后跑 `pytest`（50+ 个用例：引擎 / 存储 / CLI / MCP 端到端）与 `ruff check cli.py mcp_server.py intelliview-plugin tests`；CI 在 Linux / macOS / Windows 上跑同一套
+- 从 [`good first issue` 标签](https://github.com/MM-arthur/IntelliView/labels/good%20first%20issue) 开始
+- 提 PR 前先读 [`CONTRIBUTING.md`](./CONTRIBUTING.md)；架构说明见 [`ARCHITECTURE.md`](./ARCHITECTURE.md)
 - 引擎与适配器边界清晰，欢迎新的运行时适配器（Telegram / 微信 / Slack…）
+
+## 🧭 项目
+
+[`CHANGELOG.md`](./CHANGELOG.md) · [`ROADMAP.md`](./ROADMAP.md) ·
+[`SECURITY.md`](./SECURITY.md) · [`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md) ·
+[MIT License](./LICENSE)

@@ -41,8 +41,9 @@ intelliview demo        # seeds demo interviews + error cards + renders the repo
 ### Option A: MCP (any MCP client)
 
 ```powershell
-pip install mcp
 git clone https://github.com/MM-arthur/IntelliView.git
+cd IntelliView
+pip install ".[mcp]"
 ```
 
 Add to your Claude Desktop / Cursor / Codex MCP config:
@@ -51,8 +52,8 @@ Add to your Claude Desktop / Cursor / Codex MCP config:
 {
   "mcpServers": {
     "intelliview": {
-      "command": "python",
-      "args": ["<path-to-repo>/mcp_server.py", "--data-dir", "C:/intelliview-data"]
+      "command": "intelliview-mcp",
+      "args": ["--data-dir", "C:/intelliview-data"]
     }
   }
 }
@@ -67,7 +68,7 @@ by default (override with `--data-dir`).
 ```powershell
 git clone https://github.com/MM-arthur/IntelliView.git
 cd IntelliView
-pip install .            # or: pip install ".[cli]"
+pip install ".[cli]"     # LLM commands need the OpenAI SDK; demo still works without a key
 set INTELLIVIEW_API_KEY=sk-...
 intelliview              # free chat (default command)
 intelliview interview    # a full mock interview
@@ -157,6 +158,13 @@ Pack format and quality bar: [`questions/README.md`](./questions/README.md) +
 ## 🤝 Contributing
 
 - **Question banks**: add a pack in [`questions/`](./questions/README.md) — schema + validator + PR checklist ready
-- **Code**: `pip install ".[cli,mcp,dev]"` then `pytest` (30+ cases: engine, storage, CLI, MCP e2e) and `ruff check .` — CI runs the same on Python 3.10/3.12 + Windows
-- Good first issues will be labeled soon
+- **Code**: `pip install -e ".[cli,mcp,dev]"` then `pytest` (50+ cases: engine, storage, CLI, MCP e2e) and `ruff check cli.py mcp_server.py intelliview-plugin tests` — CI runs the same on Linux, macOS, Windows
+- Start with the [`good first issue` label](https://github.com/MM-arthur/IntelliView/labels/good%20first%20issue)
+- Read [`CONTRIBUTING.md`](./CONTRIBUTING.md) before opening a PR; architecture notes are in [`ARCHITECTURE.md`](./ARCHITECTURE.md)
 - The engine/adapter boundary is clean — new runtime adapters welcome (Telegram / WeChat / Slack…)
+
+## 🧭 Project
+
+[`CHANGELOG.md`](./CHANGELOG.md) · [`ROADMAP.md`](./ROADMAP.md) ·
+[`SECURITY.md`](./SECURITY.md) · [`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md) ·
+[MIT License](./LICENSE)

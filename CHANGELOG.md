@@ -4,6 +4,35 @@
 
 > 本项目同时是一部**架构演化史**：从 LangGraph 全栈单体 → 多 Agent 编排 → QwenPaw 插件 → 一引擎多适配器。完整演化过程（含架构图与升级路径）见文末[「附录 · 架构演化史」](#附录--架构演化史)。
 
+## [Unreleased]
+
+### Added
+
+- **开源发布加固**：新增 `CONTRIBUTING.md`、`SECURITY.md`、`CODE_OF_CONDUCT.md`、
+  `ROADMAP.md`、`ARCHITECTURE.md`，把安装、贡献、安全边界和架构决策写清楚
+- **MCP 安装入口**：`pip install ".[mcp]"` 现在会安装 `intelliview-mcp` 命令，
+  MCP 配置不再需要填写仓库绝对路径
+- **打包元数据**：补齐 Python 3.13 / 3.14 classifiers、`Typing :: Typed`、
+  Education / AI / Python Modules 等 Trove classifiers 与项目链接
+- **发布自动化**：新增 PyPI trusted publishing workflow（GitHub Release 触发，
+  使用 OIDC，不在仓库保存 API token）
+- **仓库卫生**：`.editorconfig`、`.gitattributes`（二进制资源禁止换行归一化）、
+  Dependabot（pip + GitHub Actions）
+
+### Changed
+
+- README 快速开始明确 `pip install ".[cli]"`（`demo` 仍然免 key），MCP 示例改用
+  `intelliview-mcp`
+- CI 矩阵扩展到 Linux / macOS / Windows 与 Python 3.10 / 3.12 / 3.13 / 3.14，并输出
+  pytest coverage
+- 贡献指南补充题包、运行时适配器、测试与安全边界
+
+### Fixed
+
+- `intelliview demo` 改为 3 次错开日期的面试档案，报告卡进步曲线不再是两点水平线
+- 刷新 `report-card.png`（页脚统一为引擎版本）与 `social-preview.png`
+  （修复底部文字重叠）
+
 ## [0.9.0] - 2026-11-29
 
 ### Added

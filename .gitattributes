@@ -1,0 +1,7 @@
+# Binary assets must never go through line-ending normalization.
+*.png binary
+*.gif binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ico binary
