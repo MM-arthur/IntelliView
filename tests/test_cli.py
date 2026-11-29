@@ -255,7 +255,10 @@ def test_bank_and_demo():
         index = json.loads(
             (Path(td) / "sessions" / "index.json").read_text(encoding="utf-8"),
         )
-        assert len(index) == 2
+        assert len(index) == 3
+        dates = [entry["created_at"][:10] for entry in index]
+        assert dates == sorted(dates), dates
+        assert len(set(dates)) == 3, dates
         cards = json.loads(
             (Path(td) / "error_cards.json").read_text(encoding="utf-8"),
         )

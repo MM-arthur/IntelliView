@@ -32,7 +32,7 @@ import json
 import os
 import sys
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -914,7 +914,10 @@ async def run_demo(context, with_bank: bool) -> int:
                     "rating": 8,
                 },
             ],
-            "scores": {d: 6 for d in _DEMO_DIMENSIONS},
+            "scores": {
+                "技术深度": 6, "表达能力": 7, "逻辑结构": 6,
+                "项目经验": 5, "岗位匹配": 6,
+            },
             "strengths": ["并发模型理解到位"],
             "weaknesses": ["Redis 持久化混淆", "MySQL 索引场景不全"],
             "advice": "优先补 Redis 持久化与 MySQL 索引，然后再约一轮。",
@@ -944,29 +947,93 @@ async def run_demo(context, with_bank: bool) -> int:
                     "rating": 8,
                 },
             ],
-            "scores": {d: 7 for d in _DEMO_DIMENSIONS},
+            "scores": {
+                "技术深度": 7, "表达能力": 7, "逻辑结构": 6,
+                "项目经验": 6, "岗位匹配": 6,
+            },
             "strengths": ["Redis 明显进步", "幂等方案有工程细节"],
             "weaknesses": ["系统设计缺热点治理"],
             "advice": "进步明显；下一轮压力面重点打系统设计。",
+        },
+        {
+            "position": _DEMO_POSITION,
+            "interview_type": "mock",
+            "questions": [
+                {
+                    "question": "短链接服务怎么扛住热点 key 倾斜？",
+                    "category": "系统设计",
+                    "answer_summary": "给出本地缓存 + key 分片 + 随机过期，补齐了热点治理",
+                    "rating": 8,
+                },
+                {
+                    "question": "缓存与数据库一致性：延迟双删的窗口期怎么定？",
+                    "category": "缓存",
+                    "answer_summary": "讲清双删流程，窗口期只给了经验值",
+                    "flaw": "没讲清窗口期与读流量大小的取舍",
+                    "model_answer": "窗口期 ≈ 一次读请求的 P99 耗时 + 主从延迟，读放大越严重窗口越长",
+                    "rating": 7,
+                },
+                {
+                    "question": "你项目里最有挑战的技术决策是什么？",
+                    "category": "项目",
+                    "answer_summary": "给出背景、两个方案的取舍和上线后的指标变化",
+                    "rating": 9,
+                },
+            ],
+            "scores": {
+                "技术深度": 8, "表达能力": 7, "逻辑结构": 7,
+                "项目经验": 7, "岗位匹配": 7,
+            },
+            "strengths": ["系统设计补齐了热点治理", "技术决策讲得清取舍"],
+            "weaknesses": ["缓存一致性的边界条件仍需打磨"],
+            "advice": "三轮下来稳步上升；保持节奏，下一轮上压力面。",
         },
     ]
     report = None
     for payload in sessions:
         await engine.save_interview_session(context, payload)
-    latest = (await context.storage.aread_json("sessions/index.json", []))[0]
+
+    # 把三次演示档案的时间错开（6 天前 / 3 天前 / 今天），
+    # 报告卡的进步曲线才有真实的横轴
+    index = await context.storage.aread_json("sessions/index.json", [])
+    index.sort(key=lambda entry: entry.get("created_at", ""))
+    gaps = [6, 3, 0]
+    for i, entry in enumerate(index):
+        stamp = (datetime.now() - timedelta(days=gaps[i % len(gaps)])).strftime(
+            "%Y-%m-%d %H:%M:%S"
+        )
+        entry["created_at"] = stamp
+        record = await context.storage.aread_json(
+            f"sessions/{entry['id']}.json", {}
+        )
+        if record:
+            record["created_at"] = stamp
+            await context.storage.awrite_json(
+                f"sessions/{entry['id']}.json", record
+            )
+    index.sort(key=lambda entry: entry.get("created_at", ""))
+    await context.storage.awrite_json("sessions/index.json", index)
+
+    profile_data = await context.storage.aread_json("profile.json", {})
+    dimension_history = (profile_data or {}).get("dimension_history", [])
+    for i, entry in enumerate(dimension_history):
+        if i < len(index):
+            entry["date"] = index[i]["created_at"]
+    if profile_data:
+        await context.storage.awrite_json("profile.json", profile_data)
+
+    latest = index[-1]
     report = await engine.render_report_card(context, {"session_id": latest["id"]})
 
     # 演示「今日到期」：把上一轮的错题卡改为昨天到期
     cards = await context.storage.aread_json("error_cards.json", [])
     if cards:
-        from datetime import datetime, timedelta
-
         cards[0]["due_date"] = (
             datetime.now() + timedelta(days=-1)
         ).strftime("%Y-%m-%d")
         await context.storage.awrite_json("error_cards.json", cards)
 
-    print("演示数据已写入（2 次面试档案 + 错题卡 + 激活题库）\n")
+    print("演示数据已写入（3 次面试档案 + 错题卡 + 激活题库）\n")
     print(f"报告卡：{_extract_local_path(report.text)}\n")
     profile = await engine.load_user_profile(context, {})
     print("—— 用户画像 ——")
