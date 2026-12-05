@@ -8,6 +8,8 @@
 
 ### Added
 
+- **发布安全**：`release.yml` 默认只构建不发布；配置 PyPI trusted publishing 后，
+  设置仓库变量 `PYPI_PUBLISH=true` 即可自动发布
 - **开源发布加固**：新增 `CONTRIBUTING.md`、`SECURITY.md`、`CODE_OF_CONDUCT.md`、
   `ROADMAP.md`、`ARCHITECTURE.md`，把安装、贡献、安全边界和架构决策写清楚
 - **MCP 安装入口**：`pip install ".[mcp]"` 现在会安装 `intelliview-mcp` 命令，
