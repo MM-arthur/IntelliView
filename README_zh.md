@@ -150,6 +150,11 @@ python cli.py bank validate questions  # 贡献者自检
 题包格式与质量要求见 [`questions/README.md`](./questions/README.md) +
 [JSON Schema](./questions/question-pack.schema.json)，欢迎 PR 🎉
 
+## ⭐ 支持这个项目
+
+如果 IntelliView 帮到了你的面试准备，点个 **Star** 就是对作者最大的支持——这也是
+其他求职者能找到它的唯一信号。提 Issue、贡献题包，更是求之不得。
+
 ## 🤝 贡献
 
 - **题库贡献**：在 [`questions/`](./questions/README.md) 加一个岗位包 —— Schema、校验器、PR checklist 都已就绪

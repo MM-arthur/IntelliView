@@ -155,6 +155,12 @@ Custom packs without a PR: drop JSON into `~/.intelliview/question_packs/`.
 Pack format and quality bar: [`questions/README.md`](./questions/README.md) +
 [JSON schema](./questions/question-pack.schema.json) — PRs welcome 🎉
 
+## ⭐ Support
+
+If IntelliView helped you prepare for an interview, please **star the repo** — it's the
+only signal that tells other candidates this project is worth trying. Issues and
+question-pack PRs are even better.
+
 ## 🤝 Contributing
 
 - **Question banks**: add a pack in [`questions/`](./questions/README.md) — schema + validator + PR checklist ready
