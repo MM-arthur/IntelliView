@@ -34,7 +34,7 @@ classifiers = [
 
 [project.optional-dependencies]
 cli = ["openai>=1.40"]
-mcp = ["mcp>=1.2,<2"]
+mcp = ["mcp>=1.2,<3"]
 all = ["intelliview[cli,mcp]"]
 dev = ["pytest>=7", "pytest-asyncio>=0.23", "pytest-cov>=5", "ruff>=0.4"]
 
