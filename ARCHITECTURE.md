@@ -98,9 +98,9 @@ SM-2 while keeping the on-disk card shape migratable.
 ## Report card
 
 The report is rendered by `_render_html` from a session record plus the history
-index. Every user/model string is HTML-escaped before insertion. The card is
-dark-theme and fully self-contained; keeping it portable is a feature, because
-users can archive or share it without a server.
+index. Every user/model string is HTML-escaped before insertion. The card is a
+warm-paper editorial scorecard and fully self-contained; keeping it portable is a
+feature, because users can archive or share it without a server.
 
 ## Runtime adapters
 

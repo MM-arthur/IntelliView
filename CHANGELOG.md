@@ -23,6 +23,9 @@
 
 ### Changed
 
+- **项目复盘**：`README_zh.md` 重写为完整的项目总结（业务思考、技术演化、
+  虚拟团队协作）；`README.md` 增加项目故事与致谢；`ROADMAP.md` 标记维护模式；
+  `ARCHITECTURE.md` 同步报告卡的新视觉描述
 - README 快速开始明确 `pip install ".[cli]"`（`demo` 仍然免 key），MCP 示例改用
   `intelliview-mcp`
 - **报告卡视觉重做**：从深色仪表盘改为暖色纸张 + 衬线标题 + 成绩印章的

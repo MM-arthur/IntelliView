@@ -1,5 +1,9 @@
 # Roadmap
 
+> **Status (2026-12):** Maintenance mode. This roadmap records the original
+> direction; it is not an active commitment. See
+> [README_zh.md](README_zh.md) for the retrospective.
+
 IntelliView is the interview training loop that remembers your mistakes:
 mock interview → error cards → spaced re-drills → visual report card.
 

@@ -3,6 +3,9 @@
 > An open-source interview training loop: **mock interview → error cards →
 > spaced-repetition re-drills → visual report cards**. 100% local JSON data,
 > zero deployment, no server — runs inside your own AI agent.
+>
+> This README is also a record of the project's evolution and a virtual-team
+> experiment: one human + several personal agents, coordinated through git.
 
 [中文文档](./README_zh.md) · [Changelog](./CHANGELOG.md) · [MIT License](./LICENSE)
 
@@ -12,6 +15,9 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow)](LICENSE)
 
 ![IntelliView CLI demo](docs/assets/demo-en.gif)
+
+> **Status:** v0.9.0 is a completed personal/open-source case study. The project
+> is in maintenance mode; the code remains runnable and documented.
 
 ## ✨ Why is this not "yet another AI mock-interview wrapper"?
 
@@ -24,6 +30,27 @@
 | Reports | A text blob | Self-contained **HTML report card**: radar chart + ability cards + trend line |
 | Customization | Generic questions | Paste a JD → targeted bank, **or one-command open role packs** |
 | Runtimes | One | **QwenPaw plugin / MCP / CLI** (any agent, or just a terminal) |
+
+## 📖 Project story
+
+IntelliView started in 2025 as a LangChain/LangGraph experiment and went through
+four shapes:
+
+| Stage | Time | Shape | What it taught |
+|---|---|---|---|
+| v1 | 2026.01–06 | FastAPI + Vue3 + LangGraph 11-node monolith + AG-UI + FAISS + multimodal | 74/74 tests, but 300+ files of glue. Orchestration is not the product. |
+| v2 | 2026.06 | Multi-agent Planner / Worker / Reporter + Send API + 14 tools | Richer output, more complexity. More agents ≠ more value. |
+| v3 | 2026.11 | QwenPaw plugin fork: deleted the self-built runtime, kept only the domain delta (3 files) | The host already provides reasoning, memory, channels, sandbox. |
+| v4 | 2026.11–12 | Zero-SDK engine + thin adapters (QwenPaw / MCP / CLI) + local JSON + HTML report card | Keep the domain logic; make every adapter thin. |
+
+The project was also a **virtual-team experiment**: Arthur (product direction and
+integration) + Claude Code (v1 core) + Nova/OpenClaw (persistence, intent routing,
+Docker, v2 production wiring) + Vega/Hermes (multi-agent v2, 14 tools, OpenSpec) +
+MiniMax/GLM. Git was the coordination layer: `[Nova]` / `[Vega]` commit prefixes,
+`Co-Authored-By` trailers, README badges, and issue/OpenSpec contracts.
+
+The full Chinese retrospective — business thinking, technical evolution, and the
+agent collaboration — is in [README_zh.md](./README_zh.md).
 
 ## 🚀 Quick Start
 
@@ -164,10 +191,20 @@ question-pack PRs are even better.
 ## 🤝 Contributing
 
 - **Question banks**: add a pack in [`questions/`](./questions/README.md) — schema + validator + PR checklist ready
-- **Code**: `pip install -e ".[cli,mcp,dev]"` then `pytest` (50+ cases: engine, storage, CLI, MCP e2e) and `ruff check cli.py mcp_server.py intelliview-plugin tests` — CI runs the same checks on Ubuntu
+- **Code**: `pip install -e ".[cli,mcp,dev]"` then `pytest` (56 cases: engine, storage, CLI, MCP e2e) and `ruff check cli.py mcp_server.py intelliview-plugin tests` — CI runs the same checks on Ubuntu
 - Start with the [`good first issue` label](https://github.com/MM-arthur/IntelliView/labels/good%20first%20issue)
 - Read [`CONTRIBUTING.md`](./CONTRIBUTING.md) before opening a PR; architecture notes are in [`ARCHITECTURE.md`](./ARCHITECTURE.md)
 - The engine/adapter boundary is clean — new runtime adapters welcome (Telegram / WeChat / Slack…)
+
+## 🤝 Credits
+
+| Member | Joined | Contributions |
+|---|---|---|
+| **Arthur** (owner) | — | Product direction, requirements, keys, review/merge |
+| **Claude Code** | early | v1 core: 11-node graph, RAG, voice/OCR/YOLO, AG-UI, UI |
+| **Nova** (OpenClaw) | 2026.04 | SqliteSaver persistence, intent routing, UI, Docker, MCP tools, v2 production wiring |
+| **Vega** (Hermes Agent) | 2026.06 | Multi-agent v2, Send API, 14 tools, OpenSpec |
+| **MiniMax / GLM** | early / 2026.11 | Model/agent contributions; plugin-era work, engine extraction + MCP |
 
 ## 🧭 Project
 
